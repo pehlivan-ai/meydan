@@ -492,15 +492,15 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         f"{prefix}touchpoints",
         metadata,
         id_col(),
-        Column("name", String(120), nullable=False),
-        Column("language", String(20), nullable=False),
-        Column("category", String(20), nullable=False),  # utility | marketing | authentication
+        Column("name", Text, nullable=False),
+        Column("language", Text, nullable=False),
+        Column("category", Text, nullable=False),  # utility | marketing | authentication
         Column("purpose", Text),  # what it is for, as the app says it
         Column("body", Text, nullable=False),  # with {{named}} placeholders
         Column("buttons", JSONB, nullable=False, server_default="[]"),  # [{key, title}]
         Column("link", JSONB),  # {title, url}: a link button, its url ending in {{suffix}}
-        Column("template", String(512)),  # its WhatsApp template's name (None: free-form only)
-        Column("digest", String(64), nullable=False),  # of what it says: changes are visible
+        Column("template", Text),  # its WhatsApp template's name (None: free-form only)
+        Column("digest", Text, nullable=False),  # of what it says: changes are visible
         now_col("updated_at"),
         UniqueConstraint("name", "language"),
     )

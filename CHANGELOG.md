@@ -6,6 +6,10 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.60.1] - 2026-11-29
+### Changed
+- `meydan_touchpoints` uses `text` columns (Postgres' advice; migration linters flag `varchar`).
+
 ## [0.60.0] - 2026-11-29
 ### Added
 - **`meydan.touchpoints`** (experimental, docs/touchpoints.md): the moments an app speaks to
