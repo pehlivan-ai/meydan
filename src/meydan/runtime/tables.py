@@ -95,6 +95,7 @@ class RuntimeTables:
     access_outbox: Table
     access_state: Table
     templates: Table
+    touchpoints: Table
     endpoints: Table
     expectations: Table
     operator_reads: Table
@@ -484,6 +485,26 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         UniqueConstraint("channel", "name", "language"),
     )
 
+    # The app's touchpoints (meydan.touchpoints): the defined moments it speaks to people, in
+    # each language, written once and sent on any channel. The app's definitions are the
+    # source; `Touchpoints.sync` keeps this table equal to them (one place, in the database).
+    touchpoints = Table(
+        f"{prefix}touchpoints",
+        metadata,
+        id_col(),
+        Column("name", String(120), nullable=False),
+        Column("language", String(20), nullable=False),
+        Column("category", String(20), nullable=False),  # utility | marketing | authentication
+        Column("purpose", Text),  # what it is for, as the app says it
+        Column("body", Text, nullable=False),  # with {{named}} placeholders
+        Column("buttons", JSONB, nullable=False, server_default="[]"),  # [{key, title}]
+        Column("link", JSONB),  # {title, url}: a link button, its url ending in {{suffix}}
+        Column("template", String(512)),  # its WhatsApp template's name (None: free-form only)
+        Column("digest", String(64), nullable=False),  # of what it says: changes are visible
+        now_col("updated_at"),
+        UniqueConstraint("name", "language"),
+    )
+
     # Our own addresses (meydan.runtime.endpoints): the numbers we send from, the email
     # addresses people write to, with their health as the channel or a check last reported it.
     endpoints = Table(
@@ -810,6 +831,7 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         access_outbox=access_outbox,
         access_state=access_state,
         templates=templates,
+        touchpoints=touchpoints,
         endpoints=endpoints,
         expectations=expectations,
         operator_reads=operator_reads,

@@ -208,6 +208,11 @@ class Outbound:
     # A template's URL button: the part its address ends with (WhatsApp appends it to the base
     # URL approved with the template). The button comes after the template's quick replies.
     url_suffix: str | None = None
+    # A template's buttons as people read them, in order (quick replies): what a free-form form
+    # of it shows (meydan.touchpoints fills them; else the channel's description of the template).
+    titles: tuple[str, ...] = ()
+    # The touchpoint it says (meydan.touchpoints), if it was made from one.
+    touchpoint: str | None = None
     # What an agent reads of this message later, in its history, instead of `text`: the person
     # and anyone allowed to see the conversation get the real message (meydan.observe), the model
     # a line like "[timetable: 23 Nov, 4 lessons]" (docs/privacy.md). Left out: `text`.
@@ -421,7 +426,8 @@ class Outbound:
         } | {  # only when set: a row without them still reads in a release from before them
             k: v
             for k, v in (
-                ("url", self.url), ("url_label", self.url_label), ("url_suffix", self.url_suffix)
+                ("url", self.url), ("url_label", self.url_label), ("url_suffix", self.url_suffix),
+                ("titles", list(self.titles) or None), ("touchpoint", self.touchpoint),
             )
             if v is not None
         }  # fmt: skip
@@ -435,6 +441,7 @@ class Outbound:
             **{
                 **data,
                 "buttons": tuple(data.get("buttons") or ()),
+                "titles": tuple(data.get("titles") or ()),
                 "choices": tuple(Choice(**c) for c in data.get("choices") or ()),
                 "fallback": cls.from_payload(data["fallback"]) if data.get("fallback") else None,
             }

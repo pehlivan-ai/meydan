@@ -148,6 +148,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.notify` | Web Push notifications to the team's own devices. | [notify](docs/notify.md) | available (`notify`) |
 | `meydan.bus` | The bus: domain events and their subscribers (transactional outbox, durable pub/sub): an event written once where it happened; each subscriber gets its own copy, retried with backoff, dead with the reason, never held up by another. The runtime's "message ingested" and "seen" run on it. (`meydan.events` until 0.56.) | [bus](docs/bus.md) | available (`runtime`) |
 | `meydan.events` | Organized events (a concert, a conference, a festival), their crew and roles: the people who run an event, each with roles the app's kind defines, held as meydan.access assignments; participation, tickets and a program are seams. | [events](docs/events.md) | experimental (`access`) |
+| `meydan.touchpoints` | The moments an app speaks to people (a reminder, an invitation, a spot that opened), written once with their words and buttons and sent on any channel; on WhatsApp the template is the touchpoint's reviewed copy, used outside the window. | [touchpoints](docs/touchpoints.md) | experimental |
 | `meydan.booking` | An optional primitive for apps that book time: holds, confirmations, no overlaps, a waiting list. | [booking](docs/booking.md) | available |
 | `meydan.pay` | Experimental: take a payment for something the app sells, through the seller's own provider (checkouts first; dues, notices and the pay page next). | [pay](docs/pay.md) | experimental |
 | `meydan.bridge` | Events from outside systems (a stakeholder's software, a payment provider): signed with Standard Webhooks (shared secret or public key), stored once, handled by your code in a worker with retries. Connections and their credentials (ours or theirs, rotating; a token for calling them, a secret they sign with) in the database. An event can complete an expectation (a reference in a link). `python -m meydan.bridge send` plays the other side. | [bridges](docs/bridges.md) | available (`runtime`, `bridge`, routes `api`) |
@@ -317,8 +318,9 @@ Without the two containers, the tests that need them are skipped, not failed.
 You write one message. meydan decides how it reaches the person, from what it knows about them
 at that moment. Your app does not need this logic.
 
-- **Free-form or template.** Inside the person's 24-hour window, the message goes free-form: at
-  once, also while its template still waits for Meta's review. Outside the window, the approved
+- **Free-form or template.** You write a touchpoint once: its words and buttons. Inside the
+  person's 24-hour window, it goes free-form: at once, also while its template still waits for
+  Meta's review. Outside the window, the approved
   template goes. If a free-form message is refused, its template goes instead.
 - **The lower price.** Inside the window, a marketing template goes as a free-form message, which
   costs less. A utility template stays a template, at the same price with volume discounts.

@@ -6,6 +6,20 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.60.0] - 2026-11-29
+### Added
+- **`meydan.touchpoints`** (experimental, docs/touchpoints.md): the moments an app speaks to
+  people, written once (words in each language, buttons or a link, category, purpose) and sent
+  on any channel. `Touchpoints.message` makes the Outbound (its template when it has one, with
+  its words and button titles), `sync` keeps the new table `meydan_touchpoints` equal to the
+  definitions, `whatsapp_payload` makes its template's create request, `drift` lists where
+  Meta's copy differs. On WhatsApp the template is the touchpoint's route outside the window.
+- `Outbound.titles` (a template's button titles) and `Outbound.touchpoint`; the sender's
+  free-form form of a template uses the message's titles first. A channel without templates
+  (no reply window) always carries a template message free-form.
+### Upgrade
+- New table `meydan_touchpoints` (in `define_tables`): apps add it in a migration.
+
 ## [0.59.0] - 2026-11-29
 ### Added
 - The sender sends a template as the same words and buttons, free-form, when that reaches the

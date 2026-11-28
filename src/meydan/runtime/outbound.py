@@ -209,11 +209,14 @@ class Outbox(_Part):
         if verdict == "fail" or not message.text:
             return row
         window = self._window(conn, row)
-        if window is False or (window is None and verdict == "send"):
-            return row
-        if verdict == "send" and not self._free_form_pays(conn, row, message):
-            return row  # sendable, and as cheap as free-form (or the app wants the template)
-        titles = templates.buttons(conn, self.t, row["channel"], message)
+        no_templates = self.rt.rules.of(row["channel"]).reply_window is None
+        if not no_templates:
+            if window is False or (window is None and verdict == "send"):
+                return row
+            if verdict == "send" and not self._free_form_pays(conn, row, message):
+                return row  # sendable, and as cheap as free-form (or the app wants the template)
+        # the titles the message carries (a touchpoint's), else the channel's for the template
+        titles = list(message.titles) or templates.buttons(conn, self.t, row["channel"], message)
         if message.buttons and len(titles) != len(message.buttons):
             return row  # buttons we can't name: the template only
         if message.buttons:
@@ -222,7 +225,9 @@ class Outbox(_Part):
         else:
             instead = Outbound.text_message(message.text, ref=message.ref)
         payload = instead.to_payload()
-        payload["fallback"] = {**m, "window_tried": True}
+        if message.touchpoint:
+            payload["touchpoint"] = message.touchpoint
+        payload["fallback"] = None if no_templates else {**m, "window_tried": True}
         log.info("outbox %s: template %s sent free-form (window %s)", row["id"],
                  message.template, "open" if window else "unknown")  # fmt: skip
         return {**row, "message": payload, "_instead": True}

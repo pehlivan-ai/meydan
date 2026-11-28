@@ -268,6 +268,9 @@ def _said(message: dict, words: dict) -> dict:
     category, body, buttons = words.get((name, message.get("language")), (None, None, []))
     if category == "AUTHENTICATION" or message.get("otp") is not None:
         return {"text": None, "template": name, "buttons": [], "code": True}  # never its words
+    if message.get("touchpoint") and message.get("text"):  # its words, as the app defines them
+        return {"text": message["text"], "template": name,
+                "buttons": list(message.get("titles") or buttons)}  # fmt: skip
     text = body
     if text is not None:
         for key, value in (message.get("params") or {}).items():
