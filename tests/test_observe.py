@@ -76,7 +76,7 @@ async def test_turn_record_carries_timing_tokens_and_cost(db):
         return [Outbound.text_message("bir"), Outbound.text_message("iki")]
 
     rt = runtime(db, agent, FakeChannel())
-    receive(rt, [msg("w1", "selam", T0), msg("w2", "turnuva?", T0)])
+    receive(rt, [msg("w1", "selam", T0), msg("w2", "etkinlik?", T0)])
     await rt.work_once()
     with rt.engine.connect() as c:
         turn = c.execute(select(rt.t.turns)).one()

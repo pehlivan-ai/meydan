@@ -13,7 +13,7 @@ summarized at the end; claims about what's built are in the README.
 - **Planner**: one per instance. Owns group decisions with deterministic logic over shared state:
   matching, constraints, consensus, dropouts. The LLM extracts intent and writes messages; code
   decides and validates every commitment.
-- **Plan**: anything that commits people (a pair, a 4-player match, a tournament entry), modelled
+- **Plan**: anything that commits people (a pair, a game of four, an event entry), modelled
   as a state machine:
   `proposed → collecting → confirmed → at_risk → dropped → backfilled → done | no_show`.
 - **Autonomy policy**: per person and per action, what the agent may do alone and what needs a

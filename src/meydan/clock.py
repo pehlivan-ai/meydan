@@ -72,7 +72,7 @@ class Clock:
         return f"{self.format_date(local)} {local:%H:%M}"
 
     def format_window(self, start: date, end: date) -> str:
-        """A half-open day range [start, end) at the precision it has, e.g. for a tournament
+        """A half-open day range [start, end) at the precision it has, e.g. for an event
         whose exact day isn't fixed yet: a whole month -> 'Aralık 2026', one day ->
         '13 Aralık Cumartesi', anything else -> '13 Aralık Cumartesi – 14 Aralık Pazar'."""
         last = end - timedelta(days=1)

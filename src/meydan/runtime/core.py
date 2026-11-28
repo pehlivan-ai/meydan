@@ -172,18 +172,6 @@ class Runtime:
         `Bus.drain_once`. Returns how many deliveries were handled."""
         return await self.bus.drain_once()
 
-    @property
-    def events(self):
-        """Deprecated since 0.56: `Runtime.bus` (meydan.bus)."""
-        warnings.warn("Runtime.events is now Runtime.bus", DeprecationWarning, stacklevel=2)
-        return self.bus
-
-    async def events_once(self) -> int:
-        """Deprecated since 0.56: `bus_once`."""
-        warnings.warn("Runtime.events_once is now Runtime.bus_once", DeprecationWarning,
-                      stacklevel=2)  # fmt: skip
-        return await self.bus_once()
-
     async def read_once(self) -> int:
         """Deprecated since 0.47: "seen" is a subscriber now (meydan.runtime.ingest). Runs
         `bus_once`; to be removed in a later release."""

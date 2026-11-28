@@ -53,13 +53,13 @@ async def test_an_agent_reply_is_answered_when_they_write_before_our_next_messag
         [conv] = c.scalars(select(rt.t.conversations.c.id)).all()
     first, second = uuid.uuid4(), uuid.uuid4()
     await reply(rt, conv, "Merhaba!", first)
-    await reply(rt, conv, "Turnuvalar şunlar", second)
+    await reply(rt, conv, "Etkinlikler şunlar", second)
     receive(rt, [msg("w2", "teşekkürler", T0 + H)])
     i = rt.t.inbox
     with rt.engine.connect() as c:
         wrote = c.scalar(select(i.c.received_at).where(i.c.message_id == "w2"))
     place(rt, "Merhaba!", wrote - H)  # before they wrote: answered (implicitly)
-    place(rt, "Turnuvalar şunlar", wrote + H)  # after: nothing back yet
+    place(rt, "Etkinlikler şunlar", wrote + H)  # after: nothing back yet
     with rt.engine.connect() as c:
         [a] = interactions(c, rt.t, who(rt, "ops"), turn_id=first)
         [b] = interactions(c, rt.t, who(rt, "ops"), turn_id=second)

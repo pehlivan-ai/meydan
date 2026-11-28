@@ -140,7 +140,7 @@ from meydan.reply import (  # noqa: E402
     undescribed,
 )
 
-PLACES = {"court": Place(41.0, 29.0, "Court One", "1 Main St", url="https://maps.example/c1")}
+PLACES = {"hall": Place(41.0, 29.0, "Hall One", "1 Main St", url="https://maps.example/c1")}
 
 
 class Venue(Location):
@@ -204,20 +204,20 @@ def test_attachments_go_after_the_bubbles_in_the_models_order():
         bubbles=["Burası."],
         attachments=[
             {"type": "poster", "event": "spring"},
-            {"type": "location", "venue": "court"},
+            {"type": "location", "venue": "hall"},
             {"type": "desk", "purpose": "sales"},
         ],
     )
     out = reply.outbound("ok")
     assert [m.kind for m in out] == ["text", "image", "location", "text", "contact"]
     assert out[1].text == "[image: spring poster]"
-    assert (out[2].lat, out[2].place, out[3].text) == (41.0, "Court One", "https://maps.example/c1")
+    assert (out[2].lat, out[2].place, out[3].text) == (41.0, "Hall One", "https://maps.example/c1")
     assert (out[4].contact_name, out[4].contact_phone) == ("Ada Kaya", "+905550000002")
 
 
 def test_a_reply_can_be_attachments_alone_but_not_nothing():
     assert [
-        m.kind for m in Full(attachments=[{"type": "location", "venue": "court"}]).outbound()
+        m.kind for m in Full(attachments=[{"type": "location", "venue": "hall"}]).outbound()
     ] == [
         "location",
         "text",
@@ -227,7 +227,7 @@ def test_a_reply_can_be_attachments_alone_but_not_nothing():
     with pytest.raises(ValidationError, match="at least one bubble with text\\."):
         Reply()  # a reply that carries no attachments says so without them
     with pytest.raises(ValidationError, match="4 attachments; at most 3"):
-        Full(attachments=[{"type": "location", "venue": "court"}] * 4)
+        Full(attachments=[{"type": "location", "venue": "hall"}] * 4)
 
 
 def test_one_that_resolves_to_nothing_or_fails_is_left_out_and_the_rest_go(caplog):
@@ -311,7 +311,7 @@ async def test_a_model_picks_an_attachment_by_its_type():
         [output] = info.output_tools
         return ModelResponse(
             parts=[
-                ToolCallPart(output.name, {"attachments": [{"type": "location", "venue": "court"}]})
+                ToolCallPart(output.name, {"attachments": [{"type": "location", "venue": "hall"}]})
             ]
         )
 
@@ -402,7 +402,7 @@ def test_declared_attachments_find_their_row_and_send_it(session):
     shown = Event(name="Spring Cup", poster="k" * 64)
     hidden = Event(name="Test Cup", poster="k" * 64, public=False)
     session.add_all([
-        Club(slug="court", name="Court One", address="1 Main St", lat=41.0, lng=29.0,
+        Club(slug="hall", name="Hall One", address="1 Main St", lat=41.0, lng=29.0,
              maps_url="https://maps.example/c1"),
         Club(slug="nowhere", name="No Pin"),
         shown, hidden,
@@ -413,13 +413,13 @@ def test_declared_attachments_find_their_row_and_send_it(session):
     session.flush()
     reply = Declared(attachments=[
         {"type": "poster", "event": str(shown.id)},
-        {"type": "venue", "venue": "court"},
+        {"type": "venue", "venue": "hall"},
         {"type": "desk", "purpose": "sales"},
     ])  # fmt: skip
     out = reply.outbound(session)
     assert [m.kind for m in out] == ["image", "location", "text", "contact"]
     assert out[0].text == "[image: Spring Cup poster]"
-    assert (out[1].place, out[2].text) == ("Court One", "https://maps.example/c1")
+    assert (out[1].place, out[2].text) == ("Hall One", "https://maps.example/c1")
     assert out[3].contact_name == "Ada Kaya"  # `where` picked the platform's card
 
     nothing = Declared(attachments=[
@@ -462,4 +462,4 @@ def test_columns_of_another_table_fail_when_the_type_is_made():
 
 def test_a_declared_type_needs_a_session_and_says_so():
     with pytest.raises(TypeError, match="SQLAlchemy Session"):
-        Place_(venue="court").resolve(object())
+        Place_(venue="hall").resolve(object())

@@ -1,9 +1,9 @@
 """Parties: people in something together, each in a seat (docs/party.md).
 
-Experimental. A **party** is the app's shared thing with places for people: a team of two, a match
+Experimental. A **party** is the app's shared thing with places for people: a team of two, a game
 of four, friends going to a concert together. A **seat** is one place in it: who sits there (or who
 was asked to), in which role, and where they are (invited, accepted, declined, expired, left).
-What a party is *for* stays the app's: its `kind` ("app.team") and `subject` ("tournament:<id>").
+What a party is *for* stays the app's: its `kind` ("app.team") and `subject` ("event:<id>").
 meydan keeps who is in, the invitations, the capacity and the facts; the app's **handler** says
 what a seat taken or given up means (a registration opened, a booking released).
 
@@ -237,7 +237,7 @@ def define_tables(
         metadata,
         Column("id", UUID(as_uuid=True), primary_key=True, default=uuid7),
         Column("kind", Text, nullable=False),
-        Column("subject", Text),  # the app's: "tournament:<uuid>"; null: a party of its own
+        Column("subject", Text),  # the app's: "event:<uuid>"; null: a party of its own
         Column("state", Text, nullable=False, server_default=PartyState.FORMING.value),
         Column("min_seats", Integer, nullable=False),
         Column("max_seats", Integer),  # null: no ceiling

@@ -29,10 +29,10 @@ async def test_burst_becomes_one_turn_in_the_senders_order(db):
 
     rt = runtime(db, handler)
     # Arrive out of order; the person sent "selam" first.
-    receive(rt, [msg("w2", "turnuva var mı", T0 + timedelta(seconds=2))])
+    receive(rt, [msg("w2", "etkinlik var mı", T0 + timedelta(seconds=2))])
     receive(rt, [msg("w1", "selam", T0)])
     assert await rt.work_once() == 1
-    assert seen[0].text == "selam\nturnuva var mı"
+    assert seen[0].text == "selam\netkinlik var mı"
     assert await rt.work_once() == 0  # consumed
 
 

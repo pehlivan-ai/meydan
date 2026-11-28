@@ -280,7 +280,7 @@ async def test_each_line_shows_its_parts_as_the_person_saw_them(world):
         rt.enqueue(c, channel="whatsapp", conversation_id=conv, from_number="15550000000",
                    to=ANNA, messages=[
             Outbound.image_message(key, alt="Spring Cup poster"),
-            Outbound.location_message(41.0, 29.0, place="Court One", address="1 Main St"),
+            Outbound.location_message(41.0, 29.0, place="Hall One", address="1 Main St"),
             Outbound.choices_message("Which one?", [Choice("a", "Spring Cup"),
                                                    Choice("b", "Autumn Cup")], label="Pick"),
             Outbound.contact_message("Ada Kaya", "+15550009999", title="Sales"),
@@ -301,7 +301,7 @@ async def test_each_line_shows_its_parts_as_the_person_saw_them(world):
     image = by_kind["image"]
     assert (image.image.media, image.image.alt, image.text) == (key, "Spring Cup poster", None)
     pin = by_kind["location"]
-    assert (pin.location.lat, pin.location.name, pin.text) == (41.0, "Court One", None)
+    assert (pin.location.lat, pin.location.name, pin.text) == (41.0, "Hall One", None)
     ask = by_kind["choices"]
     assert [o.title for o in ask.choices.options] == ["Spring Cup", "Autumn Cup"]
     assert (ask.choices.question, ask.choices.style, ask.choices.label) == (

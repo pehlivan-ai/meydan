@@ -34,7 +34,7 @@ from meydan.runtime.tables import RuntimeTables
 
 log = logging.getLogger("meydan.access")
 
-# (user, relation, object), e.g. ("club:42", "club", "tournament:7")
+# (user, relation, object), e.g. ("venue:42", "venue", "event:7")
 Relation = tuple[str, str, str]
 
 
@@ -329,7 +329,7 @@ class Access:
         self, actor_id: uuid.UUID, relation: str, obj: str, context: Iterable[Relation] = ()
     ) -> bool:
         """May the actor `relation` the object? `context`: relations from your data, e.g.
-        ("club:42", "club", "tournament:7"), passed along instead of copied into OpenFGA."""
+        ("venue:42", "venue", "event:7"), passed along instead of copied into OpenFGA."""
         body = ClientCheckRequest(
             user=actor_ref(actor_id),
             relation=relation,

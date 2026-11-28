@@ -228,14 +228,3 @@ async def test_finished_work_and_old_facts_are_pruned(db):
 def test_names_must_be_unique():
     with pytest.raises(ValueError):
         Bus(None, None, [Subscriber("a", ("x",), Recorder()), Subscriber("a", ("y",), Recorder())])
-
-
-def test_the_old_name_still_imports_and_says_where_it_went():
-    """meydan.events was the bus until 0.56 (it becomes organized events in 0.57)."""
-    import importlib
-    import sys
-
-    sys.modules.pop("meydan.events", None)
-    with pytest.warns(DeprecationWarning, match="meydan.bus"):
-        old = importlib.import_module("meydan.events")
-    assert old.Events is events.Bus and old.Event is events.DomainEvent and old.emit is events.emit

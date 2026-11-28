@@ -22,7 +22,7 @@ the channel's own advice for paused templates: halt, and resume when they're act
 
 ```python
 # named parameters ({{club}}):
-Outbound.template_message("tournament_reminder", "tr", club="Moda")
+Outbound.template_message("event_reminder", "en", venue="Hall A")
 # numbered parameters ({{1}}, {{2}}…), in order:
 Outbound.template_message("daily_plan", "tr", **{"1": "Ada"})
 # an image header: a file kept in meydan.media (since v0.38.0)

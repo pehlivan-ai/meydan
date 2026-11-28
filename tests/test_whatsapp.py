@@ -119,17 +119,17 @@ async def test_send_text_and_template_bodies():
     c = cloud(handler)
     assert await c.send("222", "905550000001", Outbound.text_message("hi")) == "wamid.X"
     await c.send(
-        "222", "905550000001", Outbound.template_message("tournament_reminder", "tr", club="Moda")
+        "222", "905550000001", Outbound.template_message("event_reminder", "tr", venue="Hall A")
     )
     assert seen[0][0].endswith("/222/messages")  # sent from the number they wrote to
     assert seen[0][1]["to"] == "905550000001" and "recipient" not in seen[0][1]
     assert seen[0][1]["text"] == {"body": "hi"}
     t = seen[1][1]["template"]
-    assert t["name"] == "tournament_reminder" and t["language"] == {"code": "tr"}
+    assert t["name"] == "event_reminder" and t["language"] == {"code": "tr"}
     assert t["components"][0]["parameters"][0] == {
         "type": "text",
-        "parameter_name": "club",
-        "text": "Moda",
+        "parameter_name": "venue",
+        "text": "Hall A",
     }
 
 
@@ -168,16 +168,16 @@ async def test_send_location_pin():
         seen.append(json.loads(request.content))
         return httpx.Response(200, json={"messages": [{"id": "wamid.L"}]})
 
-    pin = Outbound.location_message(51.5, -0.12, place="Court One", address="1 Main St", ref="c:1")
+    pin = Outbound.location_message(51.5, -0.12, place="Hall One", address="1 Main St", ref="c:1")
     assert await cloud(handler).send("222", "905550000001", pin) == "wamid.L"
     assert seen[0]["type"] == "location"
     assert seen[0]["location"] == {
         "latitude": "51.5",
         "longitude": "-0.12",
-        "name": "Court One",
+        "name": "Hall One",
         "address": "1 Main St",
     }
-    assert pin.text == "Court One\n1 Main St"  # what transcripts show
+    assert pin.text == "Hall One\n1 Main St"  # what transcripts show
     assert Outbound.from_payload(pin.to_payload()) == pin  # survives the outbox
     bare = Outbound.location_message(51.5, -0.12)
     await cloud(handler).send("222", "905550000001", bare)

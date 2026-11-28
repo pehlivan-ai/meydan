@@ -3,17 +3,17 @@
 **Status: experimental.** The first primitive for things people do *together*. It may change as
 the first apps use it.
 
-A **party** is the app's shared thing with places for people: a team of two for a tournament, a
-match of four, a table of six, friends going to a concert. A **seat** is one place in it: who sits
+A **party** is the app's shared thing with places for people: a team of two for an event, a
+game of four, a table of six, friends going to a concert. A **seat** is one place in it: who sits
 there (or who was asked to), in which role, and its state. What the party is *for* stays the app's:
 its `kind` (`"app.team"`, the app's name first so kinds of different apps never clash) and its
-`subject` (`"tournament:<id>"`, `"booking:<id>"`, or none).
+`subject` (`"event:<id>"`, `"booking:<id>"`, or none).
 
 ```
    the app                                       meydan.party
 ┌────────────────────────────────┐     ┌───────────────────────────────────────────┐
 │ kind: "app.team"  capacity 2   │     │ Party   kind, subject, capacity, state     │
-│ subject: "tournament:<id>"     │◄───►│ Seat    role, state, who, how it was taken │
+│ subject: "event:<id>"     │◄───►│ Seat    role, state, who, how it was taken │
 │ handler: on_accepted (register,│     │ Doors   address (ask) · code · claim       │
 │          open a due) ·         │     │ Facts   seat.invited/accepted/declined/... │
 │          on_released           │     └───────────────────────────────────────────┘
@@ -29,7 +29,7 @@ parties = Parties(
     party_tables,
     {
         "app.team": Kind("app.team", Capacity.exactly(2), TeamHandler()),
-        "app.match": Kind("app.match", Capacity.exactly(4)),
+        "app.game": Kind("app.game", Capacity.exactly(4)),
         "app.concert": Kind("app.concert", Capacity(min=1, max=None)),  # no ceiling
         "app.class": Kind("app.class", Capacity(min=4, max=8)),  # happens once 4 accept
     },
@@ -93,7 +93,7 @@ the app's metadata; the app's migrations create them (as with `meydan.pay`).
 
 ## Seams (not built)
 
-- **Gathering**: a party that has a time or a topic ("Saturday 18:00, court 3").
+- **Gathering**: a party that has a time or a topic ("Saturday 18:00, room 3").
 - **Plan**: the way to a gathering (proposals, agreement, filling a seat that frees up).
 - **Circle**: a person's own known and trusted people, grown from the parties they were in, the
   ground a personal agent plans and coordinates on, across apps, with the person's permission.

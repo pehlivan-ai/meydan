@@ -122,7 +122,7 @@ class ReplyStyle:
 
 # --- Attachments ------------------------------------------------------------------------------
 # What a reply sends after its bubbles: a map pin, a photo, a contact card, a link button, choices
-# to tap. The model names a thing (a venue's slug, a tournament's id, a purpose); code finds the
+# to tap. The model names a thing (a venue's slug, an event's id, a purpose); code finds the
 # real value
 # (`resolve`), so a made-up name sends nothing instead of a made-up address or number. meydan
 # turns what `resolve` returns into the channel's message and keeps the channel's limits.

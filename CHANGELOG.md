@@ -6,6 +6,19 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.57.0] - 2026-11-29
+### Added
+- **`meydan.events`** (experimental, docs/events.md): organized events, their crew and roles.
+  `Events(tables, [Kind(name, object_type, roles)])`; `assign_role`, `remove_role`, `crew`
+  (each member once, with their roles), `events_of`; roles are meydan.access assignments on
+  `"<type>:<id>"`, audited, with domain events `event.role.assigned` / `event.role.removed`.
+  Participation, tickets and a program are documented seams; a program's places are bookings.
+### Removed
+- The deprecated alias `meydan.events` for the bus (now meydan.bus), `Runtime.events` and
+  `Runtime.events_once` (use `Runtime.bus`, `Runtime.bus_once`).
+### Changed
+- Docs, docstrings and tests use neutral examples (events, venues, halls) instead of one app's.
+
 ## [0.56.0] - 2026-11-28
 ### Changed
 - `meydan.events` is now **`meydan.bus`** (docs/bus.md, which now says what it is in
