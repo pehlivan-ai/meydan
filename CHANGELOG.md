@@ -6,6 +6,15 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.59.0] - 2026-11-29
+### Added
+- The sender sends a template as the same words and buttons, free-form, when that reaches the
+  person sooner or costs less: inside their reply window while its template is in review, or
+  when it is a marketing one; to an address nobody owns yet while in review (free-form first,
+  the template its fallback). `RuntimeConfig.template_in_window`: `cheapest` (default),
+  `free_form`, `template`. docs/templates.md ("Inside the window") says why, with Meta's pricing.
+- `templates.category`, `templates.buttons`.
+
 ## [0.58.0] - 2026-11-29
 ### Added
 - `identity.adopt`, run by every active claim: the conversation an address had of its own (a

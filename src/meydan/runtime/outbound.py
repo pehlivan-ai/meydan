@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import Connection, func, insert, literal, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from meydan.channels.base import Outbound, SendError
+from meydan.channels.base import Choice, Outbound, SendError
 from meydan.runtime import templates
 from meydan.runtime.types import _clock, _Part
 
@@ -176,14 +176,89 @@ class Outbox(_Part):
                     conn.rollback()
                     return attempted
                 attempted += 1
+                row = await asyncio.to_thread(self._as_reachable, conn, row)
                 values = await asyncio.to_thread(self._template_check, conn, row)
                 if values is None:
                     values = await self._attempt(row)
+                    if row.get("_instead"):  # what went is the free-form one, its template behind
+                        values.setdefault("message", row["message"])
                 await asyncio.to_thread(self._settle, conn, row, values)
                 await asyncio.to_thread(self._save_attempt, conn, row["id"], values)
             finally:
                 await asyncio.to_thread(conn.close)
         return attempted
+
+    def _as_reachable(self, conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
+        """What this person can be sent now, the way that reaches them soonest and costs least. A
+        template goes as the same words and buttons, free-form, when the person's reply window is
+        open and either its template is still in review or free-form costs less
+        (`template_in_window`), or when it is in review and we can't know whether the window is
+        open (an address nobody owns yet: they may have written to us under another
+        one). The template stays behind as its fallback: if the channel says the window is
+        closed, it goes in its place (held until approved). Known to be outside the window, a
+        sendable template whose window we can't know, or one that can't be said free-form (a
+        link button, a header image, a one-time code): the template, as before. The row's
+        message is replaced in memory; `_instead` marks it."""
+        m = row["message"]
+        if m.get("kind") != "template" or m.get("window_tried") or m.get("otp") is not None:
+            return row
+        if m.get("url_suffix") or m.get("media"):
+            return row
+        message = Outbound.from_payload(m)
+        verdict, _ = templates.verdict(conn, self.t, row["channel"], message)
+        if verdict == "fail" or not message.text:
+            return row
+        window = self._window(conn, row)
+        if window is False or (window is None and verdict == "send"):
+            return row
+        if verdict == "send" and not self._free_form_pays(conn, row, message):
+            return row  # sendable, and as cheap as free-form (or the app wants the template)
+        titles = templates.buttons(conn, self.t, row["channel"], message)
+        if message.buttons and len(titles) != len(message.buttons):
+            return row  # buttons we can't name: the template only
+        if message.buttons:
+            choices = [Choice(p, title) for p, title in zip(message.buttons, titles, strict=True)]
+            instead = Outbound.choices_message(message.text, choices, ref=message.ref)
+        else:
+            instead = Outbound.text_message(message.text, ref=message.ref)
+        payload = instead.to_payload()
+        payload["fallback"] = {**m, "window_tried": True}
+        log.info("outbox %s: template %s sent free-form (window %s)", row["id"],
+                 message.template, "open" if window else "unknown")  # fmt: skip
+        return {**row, "message": payload, "_instead": True}
+
+    def _free_form_pays(self, conn: Connection, row: dict[str, Any], message: Outbound) -> bool:
+        """Whether a sendable template should go free-form inside the window (`template_in_window`).
+        WhatsApp (per-message pricing, from October 1, 2026): a free-form (service) message costs
+        what a utility template costs in that market, without volume tiers; marketing templates
+        cost more. So "cheapest" turns only marketing ones."""
+        policy = self.cfg.template_in_window
+        if policy == "free_form":
+            return True
+        if policy == "template":
+            return False
+        return templates.category(conn, self.t, row["channel"], message) == "MARKETING"
+
+    def _window(self, conn: Connection, row: dict[str, Any]) -> bool | None:
+        """Whether the person this goes to is inside the channel's reply window: True (they wrote
+        within it), False (known, and they didn't), None (we can't know: an address nobody owns
+        yet). A channel without a window: True."""
+        from meydan.runtime.identity import owner  # here: identity imports the outbox's tables
+        from meydan.runtime.reach import reach
+
+        if self.rt.rules.of(row["channel"]).reply_window is None:
+            return True
+        p = self.t.participants
+        identity = row.get("recipient_identity_id") or conn.scalar(
+            select(p.c.identity_id)
+            .where(p.c.conversation_id == row["conversation_id"], p.c.role == "peer")
+            .limit(1)
+        )
+        actor = owner(conn, self.t, identity) if identity else None
+        if actor is None:
+            return None
+        where = reach(conn, self.t, self.rt.rules, actor, channel=row["channel"])
+        return bool(where and where.window_open)
 
     def _template_check(self, conn: Connection, row: dict[str, Any]) -> dict[str, Any] | None:
         """None: go ahead. Otherwise the row's new state: held out of the line until its

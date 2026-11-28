@@ -115,6 +115,31 @@ def verdict(
     return ("hold" if row.status in WAITING else "fail"), reason
 
 
+def category(conn: Connection, t: RuntimeTables, channel: str, message: Outbound) -> str | None:
+    """The template's category as the channel last described it (MARKETING, UTILITY, ...)."""
+    tp = t.templates
+    return conn.scalar(
+        select(tp.c.category).where(
+            tp.c.channel == channel,
+            tp.c.name == message.template,
+            tp.c.language == message.language,
+        )
+    )
+
+
+def buttons(conn: Connection, t: RuntimeTables, channel: str, message: Outbound) -> list[str]:
+    """The titles of a template's buttons, as the channel last described it (in order)."""
+    tp = t.templates
+    found = conn.scalar(
+        select(tp.c.buttons).where(
+            tp.c.channel == channel,
+            tp.c.name == message.template,
+            tp.c.language == message.language,
+        )
+    )
+    return [b if isinstance(b, str) else b.get("text", "") for b in (found or [])]
+
+
 def _of(t: RuntimeTables, channel: str, name: str, language: str):
     o = t.outbox
     return and_(

@@ -76,3 +76,30 @@ is holding. Needs the `operations` visibility item.
 
 - Pacing: a send can come back as `held_for_quality_assessment`; meydan records it as sent, and the
   later delivery or failure receipt settles it.
+
+## Inside the window: the same words, free-form
+A template is what reaches someone outside the channel's reply window. Inside it, the sender
+decides per message what reaches them soonest and costs least (`RuntimeConfig.template_in_window`):
+
+| The person | The template | Goes as |
+|---|---|---|
+| wrote within the window | in review (PENDING) | free-form: the same words and buttons, now |
+| wrote within the window | approved, marketing | free-form (`cheapest`): it costs less |
+| wrote within the window | approved, utility | the template (`cheapest`): same price, volume tiers |
+| we can't know (an address nobody owns yet) | in review | free-form first, the template its fallback |
+| we can't know | approved | the template |
+| known, outside the window | any | the template (held while in review) |
+
+`free_form` sends approved ones free-form too; `template` keeps approved ones as templates. A
+free-form try the channel refuses (the window was closed after all) dies and its template goes
+in its place. Templates with a link button, a header image or a one-time code are always sent
+as templates. A delivered free-form message to an address nobody owned also shows whose it is
+(the receipt names their phone and BSUID), and their conversations join (identity.adopt).
+
+Why `cheapest` turns only marketing ones (WhatsApp, Meta's pricing, "Upcoming pricing updates
+for Meta Business Agent, service and utility messages"): from October 1, 2026 every delivered
+message is charged per message: a free-form (service) message at the market's utility rate,
+without volume tiers; utility templates inside the window at the utility rate, with tiers;
+marketing templates at the higher marketing rate. Messages in a free entry point window (from a
+click-to-WhatsApp ad) are free.
+

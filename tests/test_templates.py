@@ -181,3 +181,79 @@ async def test_list_templates_keeps_the_body_and_buttons():
     [found] = await cloud.list_templates("waba")
     assert found.body == "Your {{group}} lesson is tomorrow at {{time}}. Coming?"
     assert found.buttons == ("Yes", "Not this week")
+
+
+# --- inside the reply window: the same words, free-form, when it reaches them sooner or costs less
+
+
+def queue_now(rt, *messages):
+    """Someone who wrote just now (inside the window), then our messages to them."""
+    from datetime import UTC, datetime
+
+    receive(rt, [msg("now1", "hi", datetime.now(UTC))])
+    with rt.engine.begin() as c:
+        conversation = c.scalar(select(rt.t.inbox.c.conversation_id))
+        rt.enqueue(c, channel="whatsapp", conversation_id=conversation, from_number="222",
+                   to="+905550000001", messages=list(messages))  # fmt: skip
+
+
+ASK = Outbound.template_message("invite", "tr", name="Ada")
+ASK = Outbound(**{**ASK.__dict__, "text": "Ada, davetlisiniz.", "buttons": ("p:yes", "p:no")})
+
+
+def described(rt, status, category="UTILITY"):
+    with rt.engine.begin() as c:
+        templates.record(c, rt.t, update(status, category=category, buttons=("Evet", "Hayır")))
+
+
+def sent_kinds(rt):
+    with rt.engine.connect() as c:
+        o = rt.t.outbox
+        return c.execute(select(o.c.status, o.c.message["kind"].astext).order_by(o.c.id)).all()
+
+
+async def test_a_template_in_review_reaches_someone_inside_the_window_free_form(db):
+    channel = FakeChannel()
+    rt = runtime(db, nothing, channel)
+    described(rt, "PENDING")
+    queue_now(rt, ASK)
+    await rt.send_once()
+    assert [tuple(r) for r in sent_kinds(rt)] == [("sent", "choices")]
+    assert channel.sent[-1][2].startswith("Ada, davetlisiniz.")  # the same words
+
+
+async def test_inside_the_window_an_approved_utility_stays_a_template_a_marketing_one_doesnt(db):
+    channel = FakeChannel()
+    rt = runtime(db, nothing, channel)
+    described(rt, "APPROVED", "UTILITY")  # same price as free-form, with volume tiers
+    queue_now(rt, ASK)
+    await rt.send_once()
+    assert [k for _, k in sent_kinds(rt)] == ["template"]
+    with rt.engine.begin() as c:
+        later = update("APPROVED", at=T0 + timedelta(hours=1), category="MARKETING",
+                       buttons=("Evet", "Hayır"))  # fmt: skip
+        templates.record(c, rt.t, later)
+        conversation = c.scalar(select(rt.t.inbox.c.conversation_id))
+        rt.enqueue(c, channel="whatsapp", conversation_id=conversation, from_number="222",
+                   to="+905550000001", messages=[ASK])  # fmt: skip
+    await rt.send_once()
+    assert [k for _, k in sent_kinds(rt)] == ["template", "choices"]  # marketing costs more
+
+
+async def test_to_an_address_nobody_owns_it_is_tried_free_form_then_the_template_waits(db):
+    from meydan.channels.base import Address, SendError
+    from meydan.runtime.identity import plan_contact
+
+    closed = SendError("re-engagement message", retryable=False, code=131047)
+    channel = FakeChannel(fail=[closed])
+    rt = runtime(db, nothing, channel)
+    described(rt, "PENDING")
+    with rt.engine.begin() as c:
+        p = plan_contact(c, rt.t, channel="whatsapp", to=Address("wa-pnid", "222"),
+                         address=Address("tel", "+905550000077"))  # fmt: skip
+        rt.enqueue(c, channel="whatsapp", conversation_id=p.conversation_id,
+                   from_number="222", to="+905550000077", messages=[ASK],
+                   recipient_identity_id=p.identity_id)  # fmt: skip
+    await rt.send_once()  # free-form tried: the window is closed
+    await rt.send_once()  # its fallback, the template: held for review
+    assert [tuple(r) for r in sent_kinds(rt)] == [("dead", "choices"), ("held", "template")]
