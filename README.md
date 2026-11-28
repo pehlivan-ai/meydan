@@ -26,8 +26,8 @@ One planner owns the shared decision: it proposes options, closes them by a rule
 commits anyone, and fills the place of a person who drops out.
 
 Under the agents is the part that every WhatsApp agent needs: a runtime that receives each
-message once and in order, knows who wrote it, and delivers each reply. This part is available
-today. The planner is on the [roadmap](#roadmap).
+message once and in order, knows who wrote it, and delivers each reply the way that reaches the
+person soonest and costs least. This part is available today. The planner is on the [roadmap](#roadmap).
 
 ## Imagine you live here
 
@@ -284,22 +284,21 @@ app are better than a framework that guesses your shape.
 
 ## Guarantees
 
-The tests show each promise. They run against a real Postgres (16, 17 and 18 in CI) with a fake
-WhatsApp channel, so you can check each line.
+Each promise is a test. The tests run against a real Postgres (16, 17 and 18 in CI) with a fake
+WhatsApp channel, so you can check each line yourself.
 
-| Promise | Shown by |
-|---|---|
-| Each message is stored once, however often WhatsApp delivers it. | `test_duplicate_webhooks_are_stored_once`, `test_duplicate_delivery_settles_nothing_new` |
-| Two people who write at the same moment never mix. Each turn, reply and history stays with its person. | `test_two_people_writing_at_once_never_mix` |
-| One turn per conversation at a time, also with several workers. | `test_one_turn_at_a_time_per_conversation` |
-| A burst of messages becomes one turn, in the order that the person sent them. | `test_burst_becomes_one_turn_in_the_senders_order` |
-| Replies go out in order, from the number that the person wrote to. | `test_replies_go_out_in_order_from_the_number_written_to` |
-| A failed send is retried with backoff, then stopped with the reason. It is never dropped silently. | `test_head_of_line_blocks_until_retry_then_dead_letter`, `test_permanent_errors_dead_letter_immediately` |
-| A person who hides or shares their number stays one person, in one conversation. | `test_phone_then_both_then_bsuid_only_is_one_actor_and_one_conversation` |
-| Two known people are never merged on a guess. | `test_two_known_actors_are_never_merged_automatically` |
-| A template that is not approved yet holds its message, then sends it once approved. | `test_pending_template_is_held_out_of_line_and_sent_once_approved` |
-| People see only what their roles allow. Reads of message text are audited. | `test_text_of_others_is_redacted_unless_allowed_and_then_audited` |
-| Secrets (codes, sessions) are stored only as hashes. | `test_secrets_are_stored_only_as_hashes` |
+- Each message is stored once, however often WhatsApp delivers it.
+- Two people who write at the same moment never mix. Each turn, reply and history stays with its
+  person.
+- One turn per conversation at a time, also with several workers.
+- A burst of messages becomes one turn, in the order that the person sent them.
+- Replies go out in order, from the number that the person wrote to.
+- A failed send is retried with backoff, then stopped with the reason. It is never dropped
+  silently.
+- A person who hides or shares their number stays one person, in one conversation.
+- Two known people are never merged on a guess.
+- People see only what their roles allow. Reads of message text are audited.
+- Secrets (codes, sessions) are stored only as hashes.
 
 ### Check it yourself
 
@@ -312,6 +311,23 @@ uv run pytest -v
 ```
 
 Without the two containers, the tests that need them are skipped, not failed.
+
+## What meydan decides for you
+
+You write one message. meydan decides how it reaches the person, from what it knows about them
+at that moment. Your app does not need this logic.
+
+- **Free-form or template.** Inside the person's 24-hour window, the message goes free-form: at
+  once, also while its template still waits for Meta's review. Outside the window, the approved
+  template goes. If a free-form message is refused, its template goes instead.
+- **The lower price.** Inside the window, a marketing template goes as a free-form message, which
+  costs less. A utility template stays a template, at the same price with volume discounts.
+  The rules and the sources are in [templates](docs/templates.md).
+- **One person, one conversation.** You may write to a phone number before you know whose it
+  is. When WhatsApp shows that the number and a username are one person, their conversations
+  become one, as the person sees it in their app.
+- **Nothing on a guess.** A number that somebody typed is not linked to a person until WhatsApp
+  shows it, or a person on your team confirms it.
 
 ## Set up an instance
 
