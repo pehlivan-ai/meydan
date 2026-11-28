@@ -25,7 +25,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Connection, func, insert, select, update
+from sqlalchemy import Connection, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from meydan.channels.base import Address
@@ -123,7 +123,8 @@ def claim(
     by_actor_id: uuid.UUID | None = None,
     batch_id: uuid.UUID | None = None,
 ) -> None:
-    """Record that an identity belongs (or, `proposed`, may belong) to an actor."""
+    """Record that an identity belongs (or, `proposed`, may belong) to an actor. An active claim
+    also brings the conversations the address had of its own into the actor's (`adopt`)."""
     conn.execute(
         insert(t.claims).values(
             identity_id=identity_id,
@@ -135,6 +136,80 @@ def claim(
             batch_id=batch_id,
         )
     )
+    if state == "active":
+        adopt(conn, t, identity_id, actor_id)
+
+
+def adopt(conn: Connection, t: RuntimeTables, identity_id: uuid.UUID, actor_id: uuid.UUID) -> int:
+    """An address now known to be the actor's (claimed) may have had a direct conversation of its
+    own (a contact we started before we knew whose it was: `plan_contact`). Where the actor
+    already has one with the same endpoint and channel, that one takes it in: its messages,
+    turns, participants, reads and the team's hold move over and the address's goes away. One
+    endpoint and one person: one conversation, as the person sees it in their app. Returns how
+    many were merged; each is a domain event `conversation.merged` (subject: the one kept)."""
+    cv, p = t.conversations, t.participants
+    own = (
+        select(cv.c.id, cv.c.channel, cv.c.endpoint_identity_id)
+        .join(p, p.c.conversation_id == cv.c.id)
+        .where(cv.c.kind == "direct", p.c.identity_id == identity_id, p.c.role == "peer")
+    )
+    merged = 0
+    for source in conn.execute(own).all():
+        others = [i for i in identities_of(conn, t, actor_id) if i != identity_id]
+        if not others:
+            continue
+        target = conn.scalar(
+            select(cv.c.id)
+            .join(p, p.c.conversation_id == cv.c.id)
+            .where(
+                cv.c.kind == "direct", cv.c.channel == source.channel,
+                cv.c.endpoint_identity_id == source.endpoint_identity_id,
+                cv.c.id != source.id, p.c.role == "peer", p.c.identity_id.in_(others),
+            )
+            .order_by(cv.c.id)
+            .limit(1)
+        )  # fmt: skip
+        if target is None:
+            continue  # the address's conversation is the actor's now, as it is
+        _merge(conn, t, source.id, target)
+        merged += 1
+    return merged
+
+
+def identities_of(conn: Connection, t: RuntimeTables, actor_id: uuid.UUID) -> list[uuid.UUID]:
+    """The identities an actor owns now (active claims)."""
+    c = t.claims
+    return list(
+        conn.scalars(
+            select(c.c.identity_id).where(
+                c.c.actor_id == actor_id, c.c.state == "active", c.c.valid_to.is_(None)
+            )
+        )
+    )
+
+
+def _merge(conn: Connection, t: RuntimeTables, source: uuid.UUID, target: uuid.UUID) -> None:
+    p, r, h = t.participants, t.operator_reads, t.operator_holds
+    for table in (t.inbox, t.outbox, t.turns):
+        conn.execute(update(table).where(table.c.conversation_id == source)
+                     .values(conversation_id=target))  # fmt: skip
+    for row in conn.execute(select(p.c.identity_id, p.c.role).where(p.c.conversation_id == source)):
+        conn.execute(
+            pg_insert(p)
+            .values(conversation_id=target, identity_id=row.identity_id, role=row.role)
+            .on_conflict_do_nothing()
+        )
+    conn.execute(delete(p).where(p.c.conversation_id == source))
+    # what someone on the team had read stays with the one kept; a hold moves if it had none
+    conn.execute(delete(r).where(r.c.conversation_id == source))
+    if conn.scalar(select(h.c.conversation_id).where(h.c.conversation_id == target)) is None:
+        conn.execute(update(h).where(h.c.conversation_id == source).values(conversation_id=target))
+    conn.execute(delete(h).where(h.c.conversation_id == source))
+    conn.execute(delete(t.conversations).where(t.conversations.c.id == source))
+    from meydan.bus import emit  # here: meydan.bus imports the runtime's tables
+
+    emit(conn, t, "conversation.merged", subject_id=target, data={"from": str(source)})
+    log.info("conversation %s merged into %s", source, target)
 
 
 def settle(
@@ -189,6 +264,44 @@ def propose(
     if exists:
         return False
     claim(conn, t, identity, actor, basis, state="proposed", evidence=evidence)
+    return True
+
+
+def proposed(conn: Connection, t: RuntimeTables, actor_id: uuid.UUID | None = None) -> list[Any]:
+    """Open proposed claims (an address that may be someone's), newest first; one actor's if
+    given. Rows: id, identity_id, actor_id, basis, evidence, valid_from."""
+    c = t.claims
+    q = select(c.c.id, c.c.identity_id, c.c.actor_id, c.c.basis, c.c.evidence, c.c.valid_from)
+    q = q.where(c.c.state == "proposed", c.c.valid_to.is_(None))
+    if actor_id is not None:
+        q = q.where(c.c.actor_id == actor_id)
+    return list(conn.execute(q.order_by(c.c.valid_from.desc())))
+
+
+def decide(
+    conn: Connection, t: RuntimeTables, claim_id: uuid.UUID, *, accept: bool, by: uuid.UUID
+) -> bool:
+    """A person decides a proposed claim: accepted, the address becomes the actor's (an active
+    claim, basis `person_confirmed`, by them; its conversations join the actor's: `adopt`);
+    dismissed, it is closed. Never when the address belongs to someone else by then (False), and
+    once (False the second time)."""
+    c = t.claims
+    row = conn.execute(
+        select(c).where(c.c.id == claim_id, c.c.state == "proposed", c.c.valid_to.is_(None))
+        .with_for_update()
+    ).first()  # fmt: skip
+    if row is None:
+        return False
+    if accept and owner(conn, t, row.identity_id) not in (None, row.actor_id):
+        return False
+    conn.execute(
+        update(c).where(c.c.id == claim_id)
+        .values(valid_to=func.clock_timestamp(),
+                end_reason="superseded" if accept else "dismissed")
+    )  # fmt: skip
+    if accept and owner(conn, t, row.identity_id) is None:
+        claim(conn, t, row.identity_id, row.actor_id, "person_confirmed",
+              evidence={"proposed": str(claim_id)}, by_actor_id=by)  # fmt: skip
     return True
 
 

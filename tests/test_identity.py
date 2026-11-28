@@ -3,7 +3,7 @@
 from datetime import timedelta
 
 from conftest import T0, FakeChannel, msg, receive, runtime
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 
 from meydan.channels.base import Address, Inbound, Outbound
 from meydan.runtime import Turn
@@ -275,3 +275,50 @@ async def test_an_app_may_answer_reactions(db):
     receive(rt, [react])
     await rt.work_once()
     assert len(turns) == 1
+
+
+async def test_once_the_phone_is_known_its_own_conversation_joins_the_persons(db):
+    """Someone known only by their BSUID; we write to their phone, not knowing it's them (an
+    invite): a second conversation. When WhatsApp shows both are one person, the two become one:
+    one endpoint and one person, one conversation, as they see it in their app."""
+    from meydan.channels.base import Outbound
+
+    rt = runtime(db, noop)
+    t = rt.t
+    receive(rt, [msg("w1", "kullanıcı adıyla", T0, sender=BSUID)])
+    [theirs] = rows(rt, t.conversations)
+    p = plan(rt, Address("tel", PHONE))
+    assert p.conversation_id != theirs.id and count(rt, t.conversations) == 2
+    with rt.engine.begin() as c:
+        rt.enqueue(c, channel="whatsapp", conversation_id=p.conversation_id, from_number="222",
+                   to=PHONE, messages=[Outbound.text_message("davet")],
+                   recipient_identity_id=p.identity_id)  # fmt: skip
+    receive(rt, statuses=[receipt()])  # WhatsApp: this phone's BSUID is theirs
+    assert count(rt, t.conversations) == 1
+    assert {r.conversation_id for r in rows(rt, t.outbox)} == {theirs.id}
+    assert {r.conversation_id for r in rows(rt, t.inbox)} == {theirs.id}
+    peers = {r.identity_id for r in rows(rt, t.participants, t.participants.c.role == "peer")}
+    assert p.identity_id in peers and len(peers) == 2
+    [merged] = rows(rt, t.events, t.events.c.kind == "conversation.merged")
+    assert merged.subject_id == theirs.id and merged.data == {"from": str(p.conversation_id)}
+
+
+async def test_a_person_confirms_a_proposed_address_and_the_conversations_join(db):
+    from meydan.runtime.identity import decide, propose, proposed
+
+    rt = runtime(db, noop)
+    t = rt.t
+    receive(rt, [msg("w1", "kullanıcı adıyla", T0, sender=BSUID)])
+    [theirs] = rows(rt, t.conversations)
+    p = plan(rt, Address("tel", PHONE))
+    [actor] = [r.actor_id for r in rows(rt, t.claims) if r.basis == "first_contact"]
+    with rt.engine.begin() as c:
+        staff = c.execute(insert(t.actors).values(kind="person").returning(t.actors.c.id)).scalar()
+        assert propose(c, t, p.identity_id, actor, "invitation", {"seat_id": "x"})
+        [offer] = proposed(c, t, actor)
+        assert decide(c, t, offer.id, accept=True, by=staff)
+        assert not decide(c, t, offer.id, accept=True, by=staff)  # once
+    [link] = rows(rt, t.claims, (t.claims.c.identity_id == p.identity_id)
+                  & (t.claims.c.state == "active"))  # fmt: skip
+    assert (link.basis, link.by_actor_id, link.actor_id) == ("person_confirmed", staff, actor)
+    assert [r.id for r in rows(rt, t.conversations)] == [theirs.id]

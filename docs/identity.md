@@ -60,6 +60,19 @@ first contact if nobody knew them). No actor is made on a guess, so there is not
 Apps that act on the answer (an invite button) check the address, not an actor: "does the
 presser own the identity we wrote to?" (`owner(conn, tables, planned.identity_id)`).
 
+### When an address becomes someone's
+A contact we started (`plan_contact`) to an address nobody owned has a conversation of its own.
+When the address becomes an actor's (an active claim: the channel shows it, a receipt names
+both, a person confirms it), that conversation joins the actor's with the same endpoint and
+channel (`adopt`): messages, turns, participants and the team's hold move over, the address's
+conversation goes, and the bus hears `conversation.merged`. One endpoint and one person: one
+conversation, as they see it in their app. Conversations with *different* endpoints of ours
+stay apart: those are different chats for the person too.
+
+A proposed claim (two owners, or an app's guess such as `invitation`) waits for a person:
+`proposed(conn, t, actor_id=None)` lists them, `decide(conn, t, claim_id, accept=, by=)` turns
+one into an active claim (basis `person_confirmed`, `by_actor_id` who decided) or dismisses it.
+
 ## Routing
 A message goes to the direct conversation between our endpoint and the sender's **actor**, found
 through any identity the actor owns. A person who hides their number (BSUID only) or later shares

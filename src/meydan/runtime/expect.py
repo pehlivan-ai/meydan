@@ -283,7 +283,10 @@ def ask(
         on_pending=on_pending,
     )  # fmt: skip
     built = message({option: payload(token, option) for option in options})
-    built = replace(built, ref=f"{PREFIX}:{exp.id}")
+    ref = f"{PREFIX}:{exp.id}"
+    # its fallback (sent if it can't be: a window closed) asks the same, under the same ref
+    fallback = replace(built.fallback, ref=ref) if built.fallback is not None else None
+    built = replace(built, ref=ref, fallback=fallback)
     turn = runtime.enqueue(
         conn, channel=channel, conversation_id=planned.conversation_id,
         from_number=endpoint.value, to=address.value, recipient_identity_id=planned.identity_id,

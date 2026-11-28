@@ -6,6 +6,18 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.58.0] - 2026-11-29
+### Added
+- `identity.adopt`, run by every active claim: the conversation an address had of its own (a
+  contact we started before we knew whose it was) joins the actor's with the same endpoint and
+  channel; its messages, turns, participants and hold move over; `conversation.merged` on the
+  bus. One endpoint and one person: one conversation.
+- `identity.proposed` and `identity.decide`: a person accepts (basis `person_confirmed`,
+  `by_actor_id`) or dismisses a proposed claim.
+### Fixed
+- `expect.ask`: a message's fallback (sent if it can't be: a window closed) carries the same
+  `ref`, so it is followed, and cancelled with its expectation, like the message.
+
 ## [0.57.0] - 2026-11-29
 ### Added
 - **`meydan.events`** (experimental, docs/events.md): organized events, their crew and roles.
