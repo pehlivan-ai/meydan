@@ -6,6 +6,13 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.61.0] - 2026-11-29
+### Added
+- **`meydan.network`** (experimental, optional: nothing in the core uses it; docs/network.md): append-only, typed ties between people
+  (`tie`, `ties`, `tied`, `neighbors`). A tie may end at an address until someone owns it; reads
+  follow it to its owner. Each tie is a `network.tied` fact. New table via
+  `network.define_tables` (`meydan_network_ties`); apps add it with a migration.
+
 ## [0.60.1] - 2026-11-29
 ### Changed
 - `meydan_touchpoints` uses `text` columns (Postgres' advice; migration linters flag `varchar`).
