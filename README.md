@@ -158,7 +158,8 @@ are in Postgres, so the app needs no message broker and no cache.
 | `templates/instance` | A small working app with its Compose stack, CI/CD and a deploy by digest with rollback. | [getting-started](docs/getting-started.md) | available |
 | planning | Plan state machine, group consensus, matching, waiting list and backfill. | [architecture](docs/architecture.md) | planned |
 | peers | Typed agent-to-agent messages between roles, later between instances. | [architecture](docs/architecture.md) | planned |
-| simulation | Synthetic people and scenarios to test agents before they meet people. | [architecture](docs/architecture.md) | planned |
+| data classes | Every table classed (personal, catalog, operational, secret) and an environment type (prod, sim, dev, test) that switches real effects off: what privacy, retention and simulation are built on. | [simulation](docs/simulation.md#what-it-is-built-on) | planned |
+| simulation | Three kinds: `sandbox` (a synthetic world for one run), `population` (a synthetic population that is kept and grows), `gated` (against the structure of real data, without reading or writing it; experimental). | [simulation](docs/simulation.md) | proposed |
 
 ## Install
 
@@ -392,13 +393,14 @@ into meydan when real instances need it. The order can change.
 | Next | What | Builds on |
 |---|---|---|
 | 1 | **Proactive messages**: reminders and offers on a schedule, the 24-hour window with a template fallback, consent per purpose. *Started:* templates with buttons, template state, contacts that we start, ask and wait. | outbox, templates, clock |
-| 2 | **Outcome ledger**: which conversation led to which booking, and who confirmed it. | booking, conversations |
-| 3 | **Handoff**: the agent gives a conversation to a person. *Landed:* takeover and handback by the team (`meydan.operator`), the second channel (Telegram). Calendar adapters. | operator, runtime |
-| 4 | **Relations** between actors (acts for, member of), and addresses linked on proof. | identity claims |
-| 5 | **Planner**: plan state machine, group consensus, matching, backfill, reliability. | 1–4 |
-| 6 | **Agreed ground**: per person and per topic, what the agent may do alone. | proactive messages, planner |
-| 7 | **Simulation**: synthetic people and scenarios to test planning rules before people. | booking, planner |
-| 8 | **Peers**: typed agent-to-agent (A2A) messages, between roles and then between instances. | relations, planner |
+| 2 | **Data classes and environments**: every table classed, an environment type that switches real effects off, the gate at the model's door. Security first: what privacy, retention and simulation stand on. | tables, vault, privacy |
+| 3 | **Simulation**: `sandbox`, then `population` (a kept, growing synthetic population; segments later as a part of their own); `gated` stays experimental. | data classes, clock, eval, observe |
+| 4 | **Outcome ledger**: which conversation led to which booking, and who confirmed it. | booking, conversations |
+| 5 | **Handoff**: the agent gives a conversation to a person. *Landed:* takeover and handback by the team (`meydan.operator`), the second channel (Telegram). Calendar adapters. | operator, runtime |
+| 6 | **Relations** between actors (acts for, member of), and addresses linked on proof. | identity claims |
+| 7 | **Planner**: plan state machine, group consensus, matching, backfill, reliability. | 1, 4–6 |
+| 8 | **Agreed ground**: per person and per topic, what the agent may do alone. | proactive messages, planner |
+| 9 | **Peers**: typed agent-to-agent (A2A) messages, between roles and then between instances. | relations, planner |
 
 ## Tell us
 
