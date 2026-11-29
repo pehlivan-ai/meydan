@@ -2,6 +2,17 @@
 
 Experimental and optional. `meydan.network` keeps who is tied to whom, and how. Nothing in meydan's core uses it: an app that wants it adds its table and builds a `Network`; an app that doesn't never has it.
 
+## What it is for
+
+It is one of the pieces that help an app **observe** its growth structure: who came through whom,
+which invitations were answered and how, where the network grows and where it stops.
+
+It describes, it does not prescribe. A tie records something that happened; meydan attaches no
+judgement to it (a "good" tie, a "strong" connector, a score). The shape of the network (which
+kinds there are, how ties are drawn) and these pieces themselves have **not been measured** yet:
+nothing here claims that the network predicts or causes anything. Measures come later, from data,
+and stay the app's.
+
 ## What a tie is
 
 A **tie** is one directed, typed fact between two people:
