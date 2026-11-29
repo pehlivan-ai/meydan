@@ -335,7 +335,7 @@ at that moment. Your app does not need this logic.
 - **Nothing on a guess.** A number that somebody typed is not linked to a person until WhatsApp
   shows it, or a person on your team confirms it.
 
-## Test on your real catalog, never on people
+## Simulation security
 
 An agent is only as good as what it says about your real offer: today's events, their dates,
 their rules, how full they are. Synthetic data cannot show where the agent and your live catalog
