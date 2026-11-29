@@ -110,3 +110,36 @@ def test_a_sandbox_name_cannot_be_anything():
         Sandbox(URL, name='padelon"; drop database x; --')
     with pytest.raises(SandboxError):
         Sandbox(URL, name="prod")
+
+
+def test_the_sim_role_reads_what_the_plan_allows_and_the_database_refuses_the_rest(source):
+    """The plan held by Postgres itself (data.grants): a role that can fill a sandbox and cannot
+    read a person, whatever the code does."""
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import ProgrammingError
+
+    engine, md = source
+    plan = data.plan(md, "sim")
+    with engine.begin() as c:
+        c.execute(text("DROP ROLE IF EXISTS simt_reader"))
+        c.execute(text("CREATE ROLE simt_reader LOGIN PASSWORD 'simt' CREATEDB"))
+        for sql in data.grants(plan, md, "simt_reader"):
+            c.execute(text(sql))
+    as_role = make_url(URL).set(username="simt_reader", password="simt")
+    reader = create_engine(as_role)
+    try:
+        with Sandbox(as_role.render_as_string(hide_password=False)) as box:
+            md.create_all(box.engine)
+            counts = fill(plan, md, reader, box.engine)
+            assert sum(k.n for k in counts) == 3
+        with reader.connect() as c, pytest.raises(ProgrammingError, match="permission denied"):
+            c.execute(text("select name from simt_people"))
+        with reader.connect() as c, pytest.raises(ProgrammingError, match="permission denied"):
+            c.execute(text("select person_id from simt_entries"))
+        with reader.connect() as c, pytest.raises(ProgrammingError, match="permission denied"):
+            c.execute(text("select updated_by from simt_events"))  # held back: not granted
+    finally:
+        reader.dispose()
+        with engine.begin() as c:
+            c.execute(text("DROP OWNED BY simt_reader"))
+            c.execute(text("DROP ROLE simt_reader"))

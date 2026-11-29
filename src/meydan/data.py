@@ -19,8 +19,8 @@ written once, next to the columns, and moves with the table whatever the app nam
     registrations = Table("registrations", md, ..., info=data.personal(sim=data.counts("event_id")))
     # ORM: __table_args__ = {"info": data.catalog(sim=True)}
 
-A column inside a shared table can be held back: `Column(..., info=data.personal())` (or
-`secret()`) is left out (written as NULL) when the table crosses.
+A column inside a shared table can be held back: `Column(..., info=data.personal())` (or any class
+but catalog: a key into a table that stays) is left out (written as NULL) when the table crosses.
 
 Nothing crosses by default. `plan(metadata, "sim")` says what would cross to an audience and
 refuses (`DataError`) a plan that could carry a person out: a shared row that points at a table
@@ -147,8 +147,9 @@ class Plan:
 
 
 def _held_back(column: Column) -> bool:
+    """A column marked anything but catalog stays behind when its table crosses."""
     m = mark_of(column)
-    return m is not None and m.kind in ("personal", "secret")
+    return m is not None and m.kind != "catalog"
 
 
 def plan(metadata: MetaData, audience: str) -> Plan:
@@ -218,6 +219,7 @@ __all__ = [
     "catalog",
     "classify",
     "counts",
+    "grants",
     "mark",
     "mark_of",
     "operational",
@@ -226,3 +228,21 @@ __all__ = [
     "secret",
     "unclassified",
 ]
+
+
+def grants(plan: Plan, metadata: MetaData, role: str) -> list[str]:
+    """The SQL that lets `role` read exactly what `plan` lets cross, and nothing else: SELECT on
+    the copied columns (held-back ones not granted), and on a counted table only its `by`
+    columns. Run by a database owner; the database then holds the plan even if code does not."""
+    if not role.replace("_", "").isalnum():
+        raise DataError(f"a role name is [a-z0-9_]: {role!r}")
+
+    def cols(names: Iterable[str]) -> str:
+        return ", ".join(f'"{n}"' for n in names)
+
+    out = [f'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "{role}"']
+    for c in plan.copies:
+        out.append(f'GRANT SELECT ({cols(c.columns)}) ON "{c.table}" TO "{role}"')
+    for name, n in plan.counts:
+        out.append(f'GRANT SELECT ({cols(n.by)}) ON "{name}" TO "{role}"')
+    return out
