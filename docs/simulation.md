@@ -14,6 +14,19 @@ against the structure of real data without reading or writing it, and is experim
 | [`population`](#population) | synthetic | yes, and it grows | A synthetic population that lives on and grows between runs |
 | [`gated`](#gated) | real structure, behind its gates | no | Develop against real parts without reading or writing them. Experimental |
 
+## Why
+
+- **Development without a privacy bottleneck.** A test on the live catalog is a command, not a
+  permission request, because what crosses is marked in code, limited by the database and
+  checked before each run. The tests that matter are run often instead of rarely.
+- **Persona runs on what is true today.** Personas with a job to be done meet the real events,
+  dates and counts; a change is compared before and after on the same catalog. Persona scores
+  are relative (see the persona notes below), so the same persona model compares two runs.
+- **Rehearsal.** What the agent will say about a new date or rule, before a person asks.
+- **It scales with the catalog.** Many events with details that change every day outgrow
+  written test data; the live catalog does not.
+- **Proof.** Every run records that its role read exactly the plan.
+
 ## The rule: synthetic by default
 
 - **A run that names no kind is a `sandbox`.** A missing setting never reaches real data.
@@ -111,8 +124,21 @@ Column("updated_by", ForeignKey("people.id"), info=data.personal())  # held back
 - **The database holds the plan too.** `grants(plan, metadata, role)` is the SQL for a role that
   may read exactly the crossing columns (and of a counted table only the columns it is counted
   by); the simulation connects as that role, so a mistake in code meets a refusal from Postgres.
+- **And it is checked, not assumed.** Postgres refuses by default; a role reads more only
+  through a few doors (superuser, ownership, a role membership such as `pg_read_all_data`, a
+  grant to it or to PUBLIC, a SECURITY DEFINER function). `audit(conn, plan, role)` asks Postgres
+  about each and lists every readable column outside the plan; run it after `grants` and before
+  every run, so a grant someone adds later stops the next run instead of leaking into it.
 - A marked table crosses into a `sandbox` by default. People never do, not even pseudonymized:
   pseudonymized data is still personal data, and synthetic data is not anonymous by itself.
+
+## Persona notes
+
+LLM-played users are not people: across published studies they are more polite and ask more
+than people do, end conversations early, and the same agent scores differently by which model
+plays the user. Treat a persona's score as relative: keep the persona model fixed and recorded,
+compare variants under the same model, check outcomes in the tables before ratings, and write
+personas terser and less patient than a model's default.
 
 ## How an app supplies a world
 
@@ -140,7 +166,7 @@ pages on them, the way an ops console is built on production's.
 
 | Part | Status |
 |---|---|
-| Data classes (`meydan.data`), what crosses (`plan`), held by the database (`grants`) | experimental, 0.62.0 |
+| Data classes (`meydan.data`), what crosses (`plan`), held by the database (`grants`), checked (`audit`) | experimental, 0.62.0 (`audit` 0.63.0) |
 | A sandbox database and copying into it (`meydan.sim.Sandbox`, `fill`) | experimental, 0.62.0 |
 | Environments (`prod`, `sim`, `dev`, `test`) that switch real effects off | planned |
 | Field marks, a gate at the model's door, `assert_private` ([privacy.md](privacy.md#planned)) | planned |

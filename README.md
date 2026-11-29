@@ -158,7 +158,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `templates/instance` | A small working app with its Compose stack, CI/CD and a deploy by digest with rollback. | [getting-started](docs/getting-started.md) | available |
 | planning | Plan state machine, group consensus, matching, waiting list and backfill. | [architecture](docs/architecture.md) | planned |
 | peers | Typed agent-to-agent messages between roles, later between instances. | [architecture](docs/architecture.md) | planned |
-| `meydan.data` | Every table classed (personal, catalog, operational, secret) in `Table.info`; what may cross into a simulation, checked (`plan`) and held by the database (`grants`). An environment type that switches real effects off comes next. | [simulation](docs/simulation.md#marking-what-may-cross) | experimental |
+| `meydan.data` | Every table classed (personal, catalog, operational, secret) in `Table.info`; what may cross into a simulation, checked (`plan`), held by the database (`grants`) and verified against it (`audit`). An environment type that switches real effects off comes next. | [simulation](docs/simulation.md#marking-what-may-cross) | experimental |
 | `meydan.sim` | Three kinds: `sandbox` (a synthetic world for one run), `population` (a synthetic population that is kept and grows), `gated` (against the structure of real data, without reading or writing it; experimental). First parts: `Sandbox` and `fill`. | [simulation](docs/simulation.md) | experimental (sandbox database) |
 
 ## Install
@@ -302,6 +302,8 @@ WhatsApp channel, so you can check each line yourself.
 - Two known people are never merged on a guess.
 - People see only what their roles allow. Reads of message text are audited.
 - Secrets (codes, sessions) are stored only as hashes.
+- A simulation reads only the tables an app marked as catalog, through a role the database
+  limits to them, and the database is asked that before every run.
 
 ### Check it yourself
 
@@ -332,6 +334,35 @@ at that moment. Your app does not need this logic.
   become one, as the person sees it in their app.
 - **Nothing on a guess.** A number that somebody typed is not linked to a person until WhatsApp
   shows it, or a person on your team confirms it.
+
+## Test on your real catalog, never on people
+
+An agent is only as good as what it says about your real offer: today's events, their dates,
+their rules, how full they are. Synthetic data cannot show where the agent and your live catalog
+disagree. Real data usually means a privacy question before every test, so the tests that matter
+are run rarely or not at all.
+
+`meydan.sim` removes that question ([simulation](docs/simulation.md)):
+
+- **Only what you mark crosses.** You mark a table as catalog for simulations, in code, next to
+  its columns (`meydan.data`). People never cross; of a table about people, a simulation gets at
+  most the counts ("18 of 24 places taken"), and your app fills them with synthetic people.
+- **The database holds the line.** The simulation reads through a role that Postgres lets read
+  exactly the marked columns (`grants`). A bug in the simulation meets a refusal, not a person.
+- **It is checked before every run.** `audit` asks Postgres what the role can actually read,
+  through every way a role can read more, and stops the run if anything is outside the plan.
+- **One run, one database.** A sandbox is made for the run and dropped after it.
+
+What this gives you:
+
+- **Faster development.** A test on the live catalog becomes a command, not a permission
+  request. Personas with a job to be done talk to the agent and rate the experience; compare a
+  change before and after on the same real catalog.
+- **A rehearsal before a change.** Your team can see what the agent will say about a new date or
+  a new rule before people ask.
+- **Tests that grow with you.** As events multiply and their details change every day, written
+  test data falls behind. The live catalog does not.
+- **Proof, not a promise.** Each run records that the role read exactly the plan.
 
 ## Set up an instance
 

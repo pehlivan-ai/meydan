@@ -6,6 +6,16 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-11-29
+### Added
+- `meydan.data.audit(conn, plan, role)` / `assert_audited`: what a role can actually do, asked
+  of Postgres itself, against what a plan allows. Postgres refuses by default; a role reads more
+  only by being a superuser (or bypassing row security, or making roles), owning a relation,
+  being a member of another role (`pg_read_all_data` among them), a privilege on a table or
+  column (its own or PUBLIC's), or a SECURITY DEFINER function it may run. Each is asked; any
+  readable column outside the plan, any write privilege, is a problem. Run it after `grants`
+  and before every run that reads through the role.
+
 ## [0.62.0] - 2026-11-29
 ### Added
 - **`meydan.data`** (experimental; docs/simulation.md): data classes `personal`, `catalog`,

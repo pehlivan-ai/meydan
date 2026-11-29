@@ -207,6 +207,84 @@ def classify(tables: Iterable[Table], info: dict[str, Mark]) -> None:
         mark(t, info)
 
 
+_SYSTEM = "('pg_catalog', 'information_schema', 'pg_toast')"
+_RELATIONS = "c.relkind IN ('r', 'v', 'm', 'p', 'f')"  # tables, views, partitions, foreign tables
+
+_ATTRS = """
+SELECT rolsuper, rolbypassrls, rolcreaterole, rolreplication FROM pg_roles WHERE rolname = :r
+"""
+_MEMBER_OF = """
+SELECT g.rolname FROM pg_auth_members m
+JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles u ON u.oid = m.member
+WHERE u.rolname = :r
+"""
+_OWNS = f"""
+SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relowner = (SELECT oid FROM pg_roles WHERE rolname = :r) AND n.nspname NOT IN {_SYSTEM}
+"""
+_READS = f"""
+SELECT n.nspname, c.relname, a.attname FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+WHERE {_RELATIONS} AND n.nspname NOT IN {_SYSTEM}
+  AND has_column_privilege(:r, c.oid, a.attnum, 'SELECT')
+"""
+_WRITES = f"""
+SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE {_RELATIONS} AND n.nspname NOT IN {_SYSTEM}
+  AND has_table_privilege(:r, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+"""
+_DEFINERS = f"""
+SELECT n.nspname, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE p.prosecdef AND n.nspname NOT IN {_SYSTEM} AND has_function_privilege(:r, p.oid, 'EXECUTE')
+"""
+
+
+def audit(conn: Any, plan: Plan, role: str, schema: str = "public") -> list[str]:
+    """What `role` can actually do on the database `conn` is connected to, asked of Postgres
+    itself, against what `plan` allows. Empty: the role reads exactly the plan and nothing else.
+
+    Postgres refuses by default; a role reads more only through one of these, so each is asked:
+    being a superuser (or bypassing row security, or making roles), owning a relation, being a
+    member of another role (pg_read_all_data among them), a privilege on a table or column
+    (granted to it or to PUBLIC: has_column_privilege counts both), or a SECURITY DEFINER
+    function it may run. Run it after `grants` and before every run that reads through the role."""
+    from sqlalchemy import text as sql
+
+    r = {"r": role}
+    attrs = conn.execute(sql(_ATTRS), r).first()
+    if attrs is None:
+        return [f"no role {role!r}"]
+    names = ("superuser", "bypassrls", "createrole", "replication")
+    problems = [f"{role} is {name}" for name, on in zip(names, attrs, strict=True) if on]
+    problems += [f"{role} is a member of {g}" for (g,) in conn.execute(sql(_MEMBER_OF), r)]
+    problems += [f"{role} owns {n}.{t}" for n, t in conn.execute(sql(_OWNS), r)]
+
+    allowed = {(schema, c.table, col) for c in plan.copies for col in c.columns}
+    allowed |= {(schema, t, col) for t, n in plan.counts for col in n.by}
+    readable = {tuple(row) for row in conn.execute(sql(_READS), r)}
+    problems += [
+        f"{role} can read {'.'.join(x)} (not in the plan)" for x in sorted(readable - allowed)
+    ]
+    problems += [
+        f"{role} cannot read {'.'.join(x)} (in the plan: run grants)"
+        for x in sorted(allowed - readable)
+    ]
+    problems += [f"{role} can write {n}.{t}" for n, t in conn.execute(sql(_WRITES), r)]
+    problems += [
+        f"{role} may run {n}.{f}, a SECURITY DEFINER function"
+        for n, f in conn.execute(sql(_DEFINERS), r)
+    ]
+    return problems
+
+
+def assert_audited(conn: Any, plan: Plan, role: str, schema: str = "public") -> None:
+    """Fails loudly when `role` can do more (or less) than `plan` allows (see `audit`)."""
+    problems = audit(conn, plan, role, schema)
+    if problems:
+        raise DataError(f"the {role} role does not match the plan: " + "; ".join(problems))
+
+
 __all__ = [
     "AUDIENCES",
     "CLASSES",
@@ -215,7 +293,9 @@ __all__ = [
     "DataError",
     "Mark",
     "Plan",
+    "assert_audited",
     "assert_classified",
+    "audit",
     "catalog",
     "classify",
     "counts",

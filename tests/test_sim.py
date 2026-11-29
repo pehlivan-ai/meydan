@@ -143,3 +143,52 @@ def test_the_sim_role_reads_what_the_plan_allows_and_the_database_refuses_the_re
         with engine.begin() as c:
             c.execute(text("DROP OWNED BY simt_reader"))
             c.execute(text("DROP ROLE simt_reader"))
+
+
+def test_the_audit_finds_every_other_way_a_role_could_read(source):
+    """Postgres refuses by default; a role reads more only through a few doors, and the audit
+    asks Postgres about each: a grant to PUBLIC, a role membership, a SECURITY DEFINER function,
+    a write privilege. Clean after grants; each door opened is found, closed is gone."""
+    engine, md = source
+    plan = data.plan(md, "sim")
+    role = "simt_auditee"
+    doors = {
+        "GRANT SELECT ON simt_people TO PUBLIC": "can read public.simt_people.name",
+        f"GRANT pg_read_all_data TO {role}": "is a member of pg_read_all_data",
+        f"GRANT INSERT ON simt_facts TO {role}": "can write public.simt_facts",
+        "CREATE FUNCTION simt_leak() RETURNS text LANGUAGE sql SECURITY DEFINER "
+        "AS 'select name from simt_people limit 1'": "may run public.simt_leak",
+    }
+    closers = {
+        "GRANT SELECT ON simt_people TO PUBLIC": "REVOKE SELECT ON simt_people FROM PUBLIC",
+        f"GRANT pg_read_all_data TO {role}": f"REVOKE pg_read_all_data FROM {role}",
+        f"GRANT INSERT ON simt_facts TO {role}": f"REVOKE INSERT ON simt_facts FROM {role}",
+        "CREATE FUNCTION simt_leak() RETURNS text LANGUAGE sql SECURITY DEFINER "
+        "AS 'select name from simt_people limit 1'": "DROP FUNCTION simt_leak()",
+    }
+    with engine.begin() as c:
+        c.execute(text(f"DROP ROLE IF EXISTS {role}"))
+        c.execute(text(f"CREATE ROLE {role} LOGIN PASSWORD 'simt' CREATEDB"))
+        for sql in data.grants(plan, md, role):
+            c.execute(text(sql))
+    try:
+        with engine.connect() as c:
+            assert data.audit(c, plan, role) == []
+        for opener, found in doors.items():
+            with engine.begin() as c:
+                c.execute(text(opener))
+            with engine.connect() as c:
+                problems = data.audit(c, plan, role)
+                assert any(found in p for p in problems), (opener, problems)
+                with pytest.raises(data.DataError, match="does not match the plan"):
+                    data.assert_audited(c, plan, role)
+            with engine.begin() as c:
+                c.execute(text(closers[opener]))
+            with engine.connect() as c:
+                assert data.audit(c, plan, role) == [], opener
+    finally:
+        with engine.begin() as c:
+            c.execute(text("DROP FUNCTION IF EXISTS simt_leak()"))
+            c.execute(text("REVOKE SELECT ON simt_people FROM PUBLIC"))
+            c.execute(text(f"DROP OWNED BY {role}"))
+            c.execute(text(f"DROP ROLE {role}"))
