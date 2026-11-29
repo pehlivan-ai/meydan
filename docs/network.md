@@ -66,8 +66,13 @@ Every tie is a fact on the bus (`network.tied`) in the same transaction.
 
 ## Views of the same network
 
-A person's **circle** (the people they know and trust) and the **growth loops** an app runs (who
-brought whom, through which invitation) read the same ties. They add no network of their own.
+A person's **circle** (the people they know and trust) reads the same ties.
+
+**Growth loops are the apps'.** meydan defines no loop: each app designs its own (who is asked,
+when, how an invitation travels, what an answer means) out of the primitives it already has:
+parties and their doors for invitations, touchpoints for the words, expectations for the answers,
+and the network to record and observe what happened. Different apps will find different loops;
+when one turns out to be shared by several, it can become a meydan piece then.
 
 ## Tables
 
