@@ -158,8 +158,8 @@ are in Postgres, so the app needs no message broker and no cache.
 | `templates/instance` | A small working app with its Compose stack, CI/CD and a deploy by digest with rollback. | [getting-started](docs/getting-started.md) | available |
 | planning | Plan state machine, group consensus, matching, waiting list and backfill. | [architecture](docs/architecture.md) | planned |
 | peers | Typed agent-to-agent messages between roles, later between instances. | [architecture](docs/architecture.md) | planned |
-| data classes | Every table classed (personal, catalog, operational, secret) and an environment type (prod, sim, dev, test) that switches real effects off: what privacy, retention and simulation are built on. | [simulation](docs/simulation.md#what-it-is-built-on) | planned |
-| simulation | Three kinds: `sandbox` (a synthetic world for one run), `population` (a synthetic population that is kept and grows), `gated` (against the structure of real data, without reading or writing it; experimental). | [simulation](docs/simulation.md) | proposed |
+| `meydan.data` | Every table classed (personal, catalog, operational, secret) in `Table.info`; what may cross into a simulation, checked (`plan`) and held by the database (`grants`). An environment type that switches real effects off comes next. | [simulation](docs/simulation.md#marking-what-may-cross) | experimental |
+| `meydan.sim` | Three kinds: `sandbox` (a synthetic world for one run), `population` (a synthetic population that is kept and grows), `gated` (against the structure of real data, without reading or writing it; experimental). First parts: `Sandbox` and `fill`. | [simulation](docs/simulation.md) | experimental (sandbox database) |
 
 ## Install
 

@@ -6,6 +6,22 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-11-29
+### Added
+- **`meydan.data`** (experimental; docs/simulation.md): data classes `personal`, `catalog`,
+  `operational`, `secret`, written in `Table.info` (or a column's) next to the columns. Every
+  meydan table is classed; only `meydan_touchpoints` and `meydan_templates` may cross into a
+  simulation. `plan(metadata, "sim")` says what would cross (marked catalog rows, held-back
+  columns, personal tables as counts) and refuses a plan that could carry a person out (a shared
+  row pointing at a table that stays). `assert_classified` fails on a table without a class.
+  `grants(plan, metadata, role)` is the SQL that lets a database role read exactly that.
+- **`meydan.sim`** (experimental): `Sandbox`, a database of its own for one run, dropped after
+  it; `fill` copies what a plan lets cross from a source (read only) and returns the counts the
+  app turns into synthetic people.
+### Upgrade
+- Nothing to migrate. An app that wants simulations classes its own tables (an unclassified
+  table is refused by `plan`, not by anything else).
+
 ## [0.61.0] - 2026-11-29
 ### Added
 - **`meydan.network`** (experimental, optional: nothing in the core uses it; docs/network.md): append-only, typed ties between people

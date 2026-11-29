@@ -1,8 +1,9 @@
 # Simulation
 
-Proposed, not built. This page names the kinds of simulation an app on meydan can run, so that
-apps, developers and meydan use the same words before any code exists. The code follows, one kind
-at a time, when an app needs it.
+Experimental: the first parts exist (`meydan.data`, and `meydan.sim`'s `Sandbox` and `fill`, since
+0.62.0); the rest is proposed. This page names the kinds of simulation an app on meydan can run, so
+that apps, developers and meydan use the same words. The code follows, one kind at a time, when an
+app needs it.
 
 There are three kinds. Two are fully synthetic and hold nothing about anyone. The third works
 against the structure of real data without reading or writing it, and is experimental.
@@ -22,7 +23,9 @@ against the structure of real data without reading or writing it, and is experim
   starts.
 - **Personas are always synthetic.** A persona never stands in for a real person and never
   carries a real person's words.
-- **Real data is reached only through `gated`**, never as a side door of the other two.
+- **Real data is reached only through `gated`**, never as a side door of the other two. The one
+  exception is what the app itself marks as catalog for simulations (below): what it already
+  tells anyone who asks.
 
 A synthetic world holds nothing about anyone, so it may run anywhere: a laptop, CI, a job VM, a
 cluster.
@@ -84,6 +87,33 @@ it is promised yet.
 - **Research:** researchers who want to work on this side are welcome to write to
   **selam@pehlivan.ai**.
 
+## Marking what may cross
+
+Nothing of the live system enters a simulation unless the app marks it, in code, next to the
+table (`meydan.data`, the way PostgreSQL Anonymizer keeps masking rules in the schema):
+
+```python
+from meydan import data
+
+facts = Table("facts", md, ..., info=data.catalog(sim=True))
+events = Table("events", md, ..., info=data.catalog(sim=True, where="visibility = 'public'"))
+entries = Table("entries", md, ..., info=data.personal(sim=data.counts("event_id", "status")))
+Column("updated_by", ForeignKey("people.id"), info=data.personal())  # held back when it crosses
+```
+
+- **Four classes**: `personal`, `catalog`, `operational`, `secret`. Every table has one;
+  `assert_classified` fails on a table without.
+- **Only catalog rows cross**, and only when marked. A personal table offers at most its counts
+  (the app makes synthetic people from them); secrets never cross and are never counted.
+- **`plan(metadata, "sim")`** lists what would cross and refuses a plan that could carry a
+  person out: a shared row that points at a table that stays, through a column that is not held
+  back.
+- **The database holds the plan too.** `grants(plan, metadata, role)` is the SQL for a role that
+  may read exactly the crossing columns (and of a counted table only the columns it is counted
+  by); the simulation connects as that role, so a mistake in code meets a refusal from Postgres.
+- A marked table crosses into a `sandbox` by default. People never do, not even pseudonymized:
+  pseudonymized data is still personal data, and synthetic data is not anonymous by itself.
+
 ## How an app supplies a world
 
 - **Copy:** the app's database is its system of record. A synthetic world is a database built
@@ -110,7 +140,9 @@ pages on them, the way an ops console is built on production's.
 
 | Part | Status |
 |---|---|
-| Data classes and environments (`prod`, `sim`, `dev`, `test`) | planned, needed first |
+| Data classes (`meydan.data`), what crosses (`plan`), held by the database (`grants`) | experimental, 0.62.0 |
+| A sandbox database and copying into it (`meydan.sim.Sandbox`, `fill`) | experimental, 0.62.0 |
+| Environments (`prod`, `sim`, `dev`, `test`) that switch real effects off | planned |
 | Field marks, a gate at the model's door, `assert_private` ([privacy.md](privacy.md#planned)) | planned |
 | `Clock` with an injectable source | available |
 | `meydan.eval` (scenarios on Pydantic Evals) | available |
