@@ -28,17 +28,25 @@ window"): sooner, and cheaper where it can be. The app never writes the same wor
 from meydan.touchpoints import Button, Touchpoint, Touchpoints, Words
 
 SPOT = Touchpoint(
-    "spot_open", "utility", purpose="a spot opened in a class they waited for",
-    words={"en": Words(
-        "A spot opened in {{class_name}} on {{day}}. Do you want it?",
-        buttons=(Button("take", "I'll take it"), Button("pass", "Pass it on")),
-        examples={"class_name": "Pilates", "day": "Tuesday 19:00"},
-    )},
+    "spot_open",
+    "utility",
+    purpose="a spot opened in a class they waited for",
+    words={
+        "en": Words(
+            "A spot opened in {{class_name}} on {{day}}. Do you want it?",
+            buttons=(Button("take", "I'll take it"), Button("pass", "Pass it on")),
+            examples={"class_name": "Pilates", "day": "Tuesday 19:00"},
+        )
+    },
 )
 points = Touchpoints(tables, [SPOT])
-points.sync(conn)   # the meydan_touchpoints table follows the definitions
-m = points.message("spot_open", "en", {"class_name": "Pilates", "day": "Tuesday"},
-                   answers={"take": token_take, "pass": token_pass})   # e.g. meydan expect payloads
+points.sync(conn)  # the meydan_touchpoints table follows the definitions
+m = points.message(
+    "spot_open",
+    "en",
+    {"class_name": "Pilates", "day": "Tuesday"},
+    answers={"take": token_take, "pass": token_pass},
+)  # e.g. meydan expect payloads
 ```
 
 `message` gives an Outbound that carries the words, the button titles and the touchpoint's
