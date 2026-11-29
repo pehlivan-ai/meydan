@@ -49,6 +49,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 import meydan.runtime  # noqa: F401 (first: meydan.bus and meydan.runtime import each other)
+from meydan import data
 from meydan.bus import emit
 from meydan.channels.base import Address
 from meydan.ids import uuid7
@@ -105,6 +106,7 @@ def define_tables(metadata: MetaData, *, prefix: str = "meydan_", name: str = "n
     Index(f"ix_{name}_to_address", ties.c.to_scheme, ties.c.to_value,
           postgresql_where=ties.c.to_value.is_not(None))  # fmt: skip
     Index(f"ix_{name}_subject", ties.c.kind, ties.c.subject)
+    data.mark(ties, data.personal())  # who invited whom: about people
     return ties
 
 

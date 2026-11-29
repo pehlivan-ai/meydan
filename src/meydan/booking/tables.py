@@ -28,6 +28,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import TSTZRANGE, ExcludeConstraint
 
+from meydan import data
+
 BOOKING_STATUSES = ("held", "confirmed", "cancelled", "expired", "attended", "no_show")
 OFFER_OUTCOMES = ("pending", "accepted", "declined", "expired", "withdrawn", "missed")
 
@@ -158,6 +160,11 @@ def define_tables(md: MetaData, prefix: str = "bk_") -> BookingTables:
         Column("reason", String(200), nullable=False, server_default=""),
         Column("created_at", DateTime(timezone=True), nullable=False, server_default=func.now()),
     )
+    # What the business offers is its catalog (an app shares it with simulations if it wants);
+    # its staff's schedules and its customers are about people.
+    data.classify((services, spaces), data.catalog())
+    data.classify((staff, staff_services, shifts, closures, customers, bookings, waitlist, offers),
+                  data.personal())  # fmt: skip
     return BookingTables(
         staff, services, staff_services, shifts, customers, bookings, waitlist, offers, spaces,
         closures,

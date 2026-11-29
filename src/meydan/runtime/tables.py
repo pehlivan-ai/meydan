@@ -44,6 +44,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
+from meydan import data
 from meydan.ids import uuid7
 
 # held: a template message waiting for its template to become sendable again (out of the line).
@@ -813,6 +814,18 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         postgresql_where=event_deliveries.c.done_at.is_not(None),
     )
     Index(f"ix_{prefix}event_deliveries_event", event_deliveries.c.event_id)
+
+    # What each table holds (meydan.data): people's tables never leave; only our own words
+    # (touchpoints, templates) may cross into a simulation.
+    personal = (actors, identities, claims, conversations, participants, inbox, outbox, turns,
+                grants, audit, access_outbox, access_state, expectations, operator_reads,
+                operator_holds, notify_subscriptions, notifications, media, media_blobs,
+                media_uploads, bridge_events, events)  # fmt: skip
+    data.classify(personal, data.personal())
+    data.classify((sign_ins, sessions, connection_credentials), data.secret())
+    data.classify((usage, endpoints, notify_deliveries, connections, bridge_rejections,
+                   event_subscriptions, event_deliveries), data.operational())  # fmt: skip
+    data.classify((templates, touchpoints), data.catalog(sim=True))
 
     return RuntimeTables(
         actors=actors,

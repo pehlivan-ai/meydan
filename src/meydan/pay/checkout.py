@@ -65,6 +65,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID
 
+from meydan import data
 from meydan.bridge import connections as cx
 from meydan.ids import uuid7
 from meydan.runtime.tables import RuntimeTables
@@ -169,6 +170,7 @@ def define_table(
         table.c.next_check_at,
         postgresql_where=table.c.next_check_at.isnot(None),
     )
+    data.mark(table, data.personal())  # who paid, how much
     return table
 
 

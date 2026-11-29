@@ -62,6 +62,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 import meydan.runtime  # noqa: F401 (first: meydan.bus and meydan.runtime import each other)
+from meydan import data
 from meydan.bus import emit
 from meydan.channels.base import Address, Outbound
 from meydan.ids import uuid7
@@ -279,6 +280,7 @@ def define_tables(
     )
     Index(f"ix_{name}_seats_invited_by", seats.c.invited_by,
           postgresql_where=seats.c.state == SeatState.INVITED.value)  # fmt: skip
+    data.classify((parties, seats), data.personal())  # people together, their seats
     return PartyTables(parties, seats)
 
 

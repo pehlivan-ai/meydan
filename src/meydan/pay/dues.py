@@ -56,6 +56,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID
 
+from meydan import data
 from meydan.bus import emit
 from meydan.ids import uuid7
 from meydan.pay.checkout import Checkout, Status
@@ -130,6 +131,7 @@ def define_table(metadata: MetaData, *, prefix: str = "meydan_", name: str = "pa
         postgresql_where=table.c.state == DueState.OPEN.value,
     )
     Index(f"ix_{name}_deadline", table.c.deadline, postgresql_where=table.c.state == "open")
+    data.mark(table, data.personal())  # what someone owes
     return table
 
 
