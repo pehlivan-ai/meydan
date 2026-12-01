@@ -117,7 +117,9 @@ Column("updated_by", ForeignKey("people.id"), info=data.personal())  # held back
 - **Four classes**: `personal`, `catalog`, `operational`, `secret`. Every table has one;
   `assert_classified` fails on a table without.
 - **Only catalog rows cross**, and only when marked. A personal table offers at most its counts
-  (the app makes synthetic people from them); secrets never cross and are never counted.
+  (the app makes synthetic people from them); so does an operational one (`operational(sim=
+  counts("event_id", "provider"))`: which events are paid, the app sets up a stand-in provider
+  without keys). Secrets never cross and are never counted.
 - **`plan(metadata, "sim")`** lists what would cross and refuses a plan that could carry a
   person out: a shared row that points at a table that stays, through a column that is not held
   back.

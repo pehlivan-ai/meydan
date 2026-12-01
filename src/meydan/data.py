@@ -6,7 +6,8 @@ Every table is one of four classes:
   most its counts do, when the app says so.
 - **catalog**: what the app tells anyone who asks (its events, places, rules, its own words). May
   cross to an audience (`sim`), but only when the app marks it.
-- **operational**: how the system runs (deliveries, usage, our own endpoints). Stays.
+- **operational**: how the system runs (deliveries, usage, our own endpoints, how an event is
+  paid). Stays; at most its counts cross, when the app says so (the app sets up a stand-in).
 - **secret**: keys, tokens, codes. Never crosses, never counted.
 
 A class lives on the table it describes, in `Table.info` (SQLAlchemy's own place for it), so it is
@@ -55,7 +56,7 @@ class Mark:
     kind: str
     share: frozenset[str] = frozenset()  # audiences the rows cross to (catalog only)
     where: str | None = None  # SQL filter on the rows that cross
-    counts: Counts | None = None  # personal only: counts cross instead of rows
+    counts: Counts | None = None  # personal or operational: counts cross instead of rows
 
     def __post_init__(self) -> None:
         if self.kind not in CLASSES:
@@ -65,8 +66,8 @@ class Mark:
             raise DataError(f"unknown audience {sorted(unknown)}")
         if self.share and self.kind != "catalog":
             raise DataError(f"only catalog rows may cross, not {self.kind}")
-        if self.counts and self.kind != "personal":
-            raise DataError("counts are for personal tables")
+        if self.counts and self.kind not in ("personal", "operational"):
+            raise DataError("counts are for personal and operational tables")
 
 
 def _audiences(sim: bool) -> frozenset[str]:
@@ -83,8 +84,10 @@ def personal(*, sim: Counts | None = None) -> dict[str, Mark]:
     return {KEY: Mark("personal", counts=sim)}
 
 
-def operational() -> dict[str, Mark]:
-    return {KEY: Mark("operational")}
+def operational(*, sim: Counts | None = None) -> dict[str, Mark]:
+    """How the system runs. `sim=counts(...)`: a simulation gets the number of rows per `by`
+    columns (e.g. which events are paid, by provider: the app sets up a stand-in), never a row."""
+    return {KEY: Mark("operational", counts=sim)}
 
 
 def secret() -> dict[str, Mark]:

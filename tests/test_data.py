@@ -64,13 +64,17 @@ def test_a_shared_row_pointing_at_an_unshared_catalog_is_refused():
         data.plan(schema(places=data.catalog()), "sim")
 
 
-def test_only_catalog_may_cross_and_counts_are_only_for_personal():
+def test_only_catalog_may_cross_and_counts_never_for_secrets_or_catalog():
     with pytest.raises(data.DataError, match="only catalog"):
         data.Mark("personal", frozenset({"sim"}))
     with pytest.raises(data.DataError, match="only catalog"):
         data.Mark("secret", frozenset({"sim"}))
     with pytest.raises(data.DataError, match="counts are for personal"):
         data.Mark("catalog", counts=data.counts("x"))
+    with pytest.raises(data.DataError, match="counts are for personal"):
+        data.Mark("secret", counts=data.counts("x"))
+    paid = data.operational(sim=data.counts("event_id", "provider"))[data.KEY]
+    assert paid.counts == data.counts("event_id", "provider") and not paid.share
     with pytest.raises(data.DataError, match="unknown"):
         data.Mark("public")
 

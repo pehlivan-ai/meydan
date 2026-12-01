@@ -6,6 +6,12 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-01
+### Added
+- `meydan.data.operational(sim=counts(...))`: an operational table may offer its counts to a
+  simulation too (e.g. which events are paid, by provider), never a row; the app sets up a
+  stand-in from them. Secrets still never cross and are never counted.
+
 ## [0.65.0] - 2026-12-01
 ### Added
 - `meydan.pay.dues.Dues.unsettle(conn, due_id, who=, note=)`: undo a settle (marked as covered,
