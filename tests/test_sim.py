@@ -16,6 +16,7 @@ from sqlalchemy import (
     select,
     text,
 )
+from sqlalchemy.pool import NullPool
 
 from meydan import data
 from meydan.sim import Count, Sandbox, SandboxError, fill
@@ -190,5 +191,56 @@ def test_the_audit_finds_every_other_way_a_role_could_read(source):
         with engine.begin() as c:
             c.execute(text("DROP FUNCTION IF EXISTS simt_leak()"))
             c.execute(text("REVOKE SELECT ON simt_people FROM PUBLIC"))
+            c.execute(text(f"DROP OWNED BY {role}"))
+            c.execute(text(f"DROP ROLE {role}"))
+
+
+def test_a_role_synced_on_deploy_signs_in_only_while_open(source):
+    """sync_role (an app's deploy, as the owner): the role exists, reads exactly the plan, and
+    cannot sign in. open_role: a password made by whoever connects, for a while; close_role ends
+    it, and VALID UNTIL ends it anyway."""
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import OperationalError, ProgrammingError
+
+    engine, md = source
+    plan = data.plan(md, "sim")
+    role, password = "simt_synced", "simt-0123456789abcdefghijklm"
+    as_role = make_url(URL).set(username=role, password=password)
+
+    def connect():
+        reader = create_engine(as_role, poolclass=NullPool)
+        return reader.connect()
+
+    with engine.begin() as c:
+        c.execute(text(f"DROP ROLE IF EXISTS {role}"))
+    try:
+        for _ in range(2):  # a second deploy changes nothing
+            with engine.begin() as c:
+                data.sync_role(c, plan, md, role)
+        with pytest.raises(OperationalError):  # made without a sign-in
+            connect()
+        with engine.begin() as c:
+            with pytest.raises(data.DataError):
+                data.open_role(c, plan, role, "short")
+            data.open_role(c, plan, role, password, minutes=5)
+        with connect() as c:
+            assert c.scalar(text("select count(*) from simt_facts")) == 1
+            with pytest.raises(ProgrammingError, match="permission denied"):
+                c.execute(text("select name from simt_people"))
+        with engine.begin() as c:
+            data.close_role(c, role)
+        with pytest.raises(OperationalError):
+            connect()
+        with engine.begin() as c:
+            data.open_role(c, plan, role, password, minutes=5)
+            c.execute(text(f"ALTER ROLE {role} VALID UNTIL '2000-01-01'"))  # time has passed
+        with pytest.raises(OperationalError):
+            connect()
+        with engine.begin() as c:  # a door opened by hand: opening refuses
+            c.execute(text(f"GRANT SELECT ON simt_people TO {role}"))
+        with engine.begin() as c, pytest.raises(data.DataError, match="simt_people"):
+            data.open_role(c, plan, role, password)
+    finally:
+        with engine.begin() as c:
             c.execute(text(f"DROP OWNED BY {role}"))
             c.execute(text(f"DROP ROLE {role}"))

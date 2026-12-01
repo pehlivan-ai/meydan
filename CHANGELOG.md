@@ -6,6 +6,17 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-01
+### Added
+- `meydan.data.sync_role(conn, plan, metadata, role)`: the role a simulation reads through, kept
+  by the app's deploy (as the owner, after migrations): made without a sign-in (NOLOGIN), never a
+  superuser or a role maker, granted exactly the plan, then audited (`DataError` stops the
+  deploy). A class changed in code is held by Postgres on the next deploy, nothing run by hand.
+- `open_role(conn, plan, role, password, minutes)` / `close_role(conn, role)`: a run lets the
+  role sign in with a password it made itself, for a while (Postgres `VALID UNTIL`, audited
+  first), and closes it after. No stored password.
+- `python -m meydan.cli data sync|open|close` (the password on stdin, never an argument).
+
 ## [0.63.0] - 2026-11-29
 ### Added
 - `meydan.data.audit(conn, plan, role)` / `assert_audited`: what a role can actually do, asked

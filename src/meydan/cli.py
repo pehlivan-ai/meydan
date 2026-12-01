@@ -8,10 +8,18 @@
     python -m meydan.cli numbers profile PHONE_NUMBER_ID [--about ... --website ... ...]
     python -m meydan.cli numbers copy-profile FROM_ID TO_ID
     python -m meydan.cli email check hello@example.com --selector google [--nameserver 1.1.1.1]
+    python -m meydan.cli data sync --metadata app.models:Base.metadata [--role sim] [--createdb]
+    python -m meydan.cli data open --metadata app.models:Base.metadata [--minutes 60] < password
+    python -m meydan.cli data close [--role sim]
 
 Numbers need a token with whatsapp_business_management in WHATSAPP_ACCESS_TOKEN (never printed).
 Bringing a number in: add -> request-code -> verify -> register -> profile; then subscribe the
 app to the account's webhooks if it isn't yet, and sync it into the app (endpoints.sync).
+
+`data` (meydan.data, docs/simulation.md) runs as the database's owner (DATABASE_URL): `sync` makes
+the role read exactly what the app's data classes let cross and audits it (an app's deploy does
+this after its migrations), `open` lets it sign in for a while with the password on stdin (made by
+whoever connects; never an argument, never printed), `close` ends that.
 """
 
 import argparse
@@ -94,6 +102,47 @@ def _email(args: argparse.Namespace) -> None:
         _show(dns_health(address, selectors=args.selector, lookup=dns_lookup(args.nameserver)))
 
 
+def _metadata(spec: str):
+    import importlib
+
+    module, _, attr = spec.partition(":")
+    obj = importlib.import_module(module)
+    for part in attr.split("."):
+        obj = getattr(obj, part)
+    return obj
+
+
+def _data(args: argparse.Namespace) -> None:
+    from sqlalchemy import create_engine
+
+    from meydan import data
+
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        sys.exit("DATABASE_URL: the database owner's URL")
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            if args.cmd == "close":
+                data.close_role(conn, args.role)
+                print(f"{args.role}: closed")
+                return
+            md = _metadata(args.metadata)
+            plan = data.plan(md, args.audience)
+            if args.cmd == "sync":
+                data.sync_role(conn, plan, md, args.role, createdb=args.createdb)
+                print(f"{args.role}: {len(plan.copies)} tables to copy, {len(plan.counts)} "
+                      f"counted, {len(plan.stays)} it cannot read; audit clean")  # fmt: skip
+            else:
+                until = data.open_role(conn, plan, args.role, sys.stdin.readline().strip(),
+                                       args.minutes)  # fmt: skip
+                print(f"{args.role}: open until {until:%Y-%m-%d %H:%M} UTC; audit clean")
+    except data.DataError as e:
+        sys.exit(str(e))
+    finally:
+        engine.dispose()
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m meydan.cli", description=__doc__.split("\n")[0])
     p.add_argument("--api-version", default="v25.0")
@@ -130,12 +179,25 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("address", nargs="+")
     check.add_argument("--selector", action="append", default=[], help="DKIM selector")
     check.add_argument("--nameserver", help="ask this DNS server (e.g. behind a VPN)")
+
+    dat = top.add_parser("data", help="the role a simulation reads through (meydan.data)")
+    d = dat.add_subparsers(dest="cmd", required=True)
+    for name in ("sync", "open", "close"):
+        c = d.add_parser(name)
+        c.add_argument("--role", default="sim")
+        if name != "close":
+            c.add_argument("--metadata", required=True, help="module:attr, e.g. app.models:md")
+            c.add_argument("--audience", default="sim")
+    d.choices["sync"].add_argument("--createdb", action="store_true")
+    d.choices["open"].add_argument("--minutes", type=int, default=60)
     return p
 
 
 def main(argv: Sequence[str] | None = None) -> None:
     args = parser().parse_args(argv)
-    if args.area == "numbers":
+    if args.area == "data":
+        _data(args)
+    elif args.area == "numbers":
         from meydan.channels.whatsapp import GraphError
 
         try:

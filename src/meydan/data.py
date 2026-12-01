@@ -285,6 +285,67 @@ def assert_audited(conn: Any, plan: Plan, role: str, schema: str = "public") -> 
         raise DataError(f"the {role} role does not match the plan: " + "; ".join(problems))
 
 
+_PASSWORD = r"[A-Za-z0-9_-]{24,}"
+
+
+def _role_name(role: str) -> str:
+    if not role.replace("_", "").isalnum() or not role.islower():
+        raise DataError(f"a role name is [a-z0-9_]: {role!r}")
+    return role
+
+
+def sync_role(
+    conn: Any, plan: Plan, metadata: MetaData, role: str, *, createdb: bool = False
+) -> None:
+    """Make `role` read exactly `plan`, then audit it: the one step an app runs as the database's
+    owner on every deploy (after its migrations), so a class changed in code is held by Postgres
+    on the next deploy, with nothing to remember. The role is made without a sign-in (NOLOGIN):
+    it exists and is audited, but nobody can connect as it until `open_role`. Never a superuser,
+    never making roles; `createdb` only where sandboxes are made on the same server. Raises
+    `DataError` when the audit finds more (or less) than the plan, which should stop the deploy."""
+    from sqlalchemy import text as sql
+
+    r = _role_name(role)
+    if conn.execute(sql("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": r}).first() is None:
+        conn.execute(sql(f'CREATE ROLE "{r}" NOLOGIN'))
+    db = "CREATEDB" if createdb else "NOCREATEDB"
+    conn.execute(sql(f'ALTER ROLE "{r}" NOSUPERUSER NOCREATEROLE NOBYPASSRLS NOREPLICATION {db}'))
+    for statement in grants(plan, metadata, r):
+        conn.execute(sql(statement))
+    assert_audited(conn, plan, r)
+
+
+def open_role(conn: Any, plan: Plan, role: str, password: str, minutes: int = 60) -> Any:
+    """Let `role` sign in with `password` for `minutes` (Postgres's VALID UNTIL: after that the
+    password no longer works, whether or not anyone closes it). Audited first: only a role that
+    reads exactly `plan` is opened. The password is made by whoever connects (random, 24+ of
+    [A-Za-z0-9_-]) and kept nowhere: a run opens, reads, closes. Returns when it expires."""
+    import re
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import text as sql
+
+    r = _role_name(role)
+    if not re.fullmatch(_PASSWORD, password):
+        raise DataError("a role's password is 24+ random characters from [A-Za-z0-9_-]")
+    if not 1 <= minutes <= 24 * 60:
+        raise DataError("a role opens for 1 minute to 24 hours")
+    assert_audited(conn, plan, r)
+    until = datetime.now(UTC) + timedelta(minutes=minutes)
+    # DDL takes no bind parameters; the password and time are checked/made above
+    conn.execute(
+        sql(f"ALTER ROLE \"{r}\" LOGIN PASSWORD '{password}' VALID UNTIL '{until.isoformat()}'")
+    )
+    return until
+
+
+def close_role(conn: Any, role: str) -> None:
+    """No more signing in as `role` (its password gone). Sessions already open run to their end."""
+    from sqlalchemy import text as sql
+
+    conn.execute(sql(f'ALTER ROLE "{_role_name(role)}" NOLOGIN PASSWORD NULL'))
+
+
 __all__ = [
     "AUDIENCES",
     "CLASSES",
@@ -298,14 +359,17 @@ __all__ = [
     "audit",
     "catalog",
     "classify",
+    "close_role",
     "counts",
     "grants",
     "mark",
     "mark_of",
+    "open_role",
     "operational",
     "personal",
     "plan",
     "secret",
+    "sync_role",
     "unclassified",
 ]
 
@@ -314,8 +378,7 @@ def grants(plan: Plan, metadata: MetaData, role: str) -> list[str]:
     """The SQL that lets `role` read exactly what `plan` lets cross, and nothing else: SELECT on
     the copied columns (held-back ones not granted), and on a counted table only its `by`
     columns. Run by a database owner; the database then holds the plan even if code does not."""
-    if not role.replace("_", "").isalnum():
-        raise DataError(f"a role name is [a-z0-9_]: {role!r}")
+    role = _role_name(role)
 
     def cols(names: Iterable[str]) -> str:
         return ", ".join(f'"{n}"' for n in names)

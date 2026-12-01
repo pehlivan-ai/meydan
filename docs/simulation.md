@@ -129,6 +129,19 @@ Column("updated_by", ForeignKey("people.id"), info=data.personal())  # held back
   grant to it or to PUBLIC, a SECURITY DEFINER function). `audit(conn, plan, role)` asks Postgres
   about each and lists every readable column outside the plan; run it after `grants` and before
   every run, so a grant someone adds later stops the next run instead of leaking into it.
+- **Kept on every deploy, opened only for a run.** `sync_role(conn, plan, metadata, role)` makes
+  the role (without a sign-in), grants exactly the plan and audits it; the app runs it as the
+  database's owner after its migrations, so a class changed in code is held by Postgres on the
+  next deploy and nobody runs a setup by hand. To read the live catalog, whoever runs the
+  simulation makes a random password and `open_role` lets the role sign in with it for a while
+  (Postgres's `VALID UNTIL`; audited first); `close_role` ends it after the run. No password is
+  stored anywhere. From a shell, as the owner:
+
+  ```
+  python -m meydan.cli data sync --metadata app.models:Base.metadata      # the deploy step
+  python -m meydan.cli data open --metadata app.models:Base.metadata --minutes 60 < password
+  python -m meydan.cli data close
+  ```
 - A marked table crosses into a `sandbox` by default. People never do, not even pseudonymized:
   pseudonymized data is still personal data, and synthetic data is not anonymous by itself.
 
@@ -166,7 +179,7 @@ pages on them, the way an ops console is built on production's.
 
 | Part | Status |
 |---|---|
-| Data classes (`meydan.data`), what crosses (`plan`), held by the database (`grants`), checked (`audit`) | experimental, 0.62.0 (`audit` 0.63.0) |
+| Data classes (`meydan.data`), what crosses (`plan`), held by the database (`grants`), checked (`audit`) | experimental, 0.62.0 (`audit` 0.63.0, `sync_role` / `open_role` 0.64.0) |
 | A sandbox database and copying into it (`meydan.sim.Sandbox`, `fill`) | experimental, 0.62.0 |
 | Environments (`prod`, `sim`, `dev`, `test`) that switch real effects off | planned |
 | Field marks, a gate at the model's door, `assert_private` ([privacy.md](privacy.md#planned)) | planned |

@@ -351,6 +351,9 @@ are run rarely or not at all.
   exactly the marked columns (`grants`). A bug in the simulation meets a refusal, not a person.
 - **It is checked before every run.** `audit` asks Postgres what the role can actually read,
   through every way a role can read more, and stops the run if anything is outside the plan.
+- **No setup to run, no password to keep.** Your deploy keeps the role in line with your marks
+  (`sync_role`, after migrations; a failed audit stops the deploy). A run opens the role for an
+  hour with a password it makes itself (`open_role`) and closes it after.
 - **One run, one database.** A sandbox is made for the run and dropped after it.
 
 What this gives you:
