@@ -25,7 +25,8 @@ runs in the same transaction.
 
 Facts (meydan.bus), in the same transaction: `due.opened` when a due is opened (once per due),
 `due.<state>` on each transition (`due.paid`, `due.settled`, `due.expired`, `due.cancelled`,
-`due.refund_pending`, `due.refunded`), `subject_id` the due's id. meydan.pay.notices turns them
+`due.refund_pending`, `due.refunded`; `due.unsettled` when a settle is undone, the due
+cancelled, with the note why), `subject_id` the due's id. meydan.pay.notices turns them
 into messages.
 """
 
@@ -219,6 +220,8 @@ class Subject(Protocol):
 
     # Optional: `on_settled(conn, due)`, paid outside a checkout (`Dues.settle`): fulfil as for a
     # payment. Without it, settling a due of that kind is refused (DueError).
+    # Optional: `on_unsettled(conn, due)`, a settle undone (`Dues.unsettle`: nobody paid after
+    # all): the subject is unpaid again. Without it, undoing is refused (DueError).
 
 
 class DueError(Exception):
@@ -375,9 +378,18 @@ class Dues:
     # -- what happens to it -------------------------------------------------------------------
 
     def _move(
-        self, conn: Connection, due: Due, to: DueState, frm: tuple[DueState, ...], **values
+        self,
+        conn: Connection,
+        due: Due,
+        to: DueState,
+        frm: tuple[DueState, ...],
+        *,
+        fact: str | None = None,
+        fact_data: dict | None = None,
+        **values,
     ) -> Due | None:
-        """One transition, once: None if the due wasn't in `frm` (someone else moved it)."""
+        """One transition, once: None if the due wasn't in `frm` (someone else moved it). Its fact
+        is `due.<to>` unless `fact` names another (an undo is not the state it lands in)."""
         row = conn.execute(
             update(self.table)
             .where(self.table.c.id == due.id, self.table.c.state.in_([s.value for s in frm]))
@@ -387,12 +399,16 @@ class Dues:
         if row is None:
             return None
         moved = Due.of(row)
+        name = fact or f"due.{to}"
         conn.execute(
             insert(self.tables.audit).values(
-                actor_id=moved.actor_id, action=f"due:{to}:{moved.kind}"[:60], subject_id=moved.id
+                actor_id=moved.actor_id,
+                action=f"due:{name[4:]}:{moved.kind}"[:60],
+                subject_id=moved.id,
             )
         )
-        emit(conn, self.tables, f"due.{to}", subject_id=moved.id, data={"subject": moved.subject})
+        emit(conn, self.tables, name, subject_id=moved.id,
+             data={"subject": moved.subject, **(fact_data or {})})  # fmt: skip
         return moved
 
     def _paid_elsewhere(self, conn: Connection, checkouts: Table, due: Due, but: uuid.UUID) -> bool:
@@ -473,6 +489,39 @@ class Dues:
             conn.execute(
                 insert(self.tables.audit).values(actor_id=who, action=action, subject_id=moved.id)
             )
+        handler(conn, moved)
+        return moved
+
+    def unsettle(
+        self, conn: Connection, due_id: uuid.UUID, *, who: uuid.UUID, note: str
+    ) -> Due | None:
+        """Undo `settle`: it was recorded as paid outside our checkouts, but nobody paid. Only from
+        `settled` (a due a checkout paid is `paid`, and money given back is a refund, never this);
+        it becomes `cancelled` (closed, its link stops working; `settled_by` / `settled_note` stay
+        as history). `who` recorded the undo (audited `due:unsettle:<kind>`), `note` why (required:
+        in the fact `due.unsettled`, which is emitted instead of `due.cancelled`, so notices about
+        a cancelled payment don't fire). The app's optional `on_unsettled(conn, due)` puts its
+        subject back as unpaid (it may open a new due); without one, undoing is refused
+        (DueError). None if the due isn't settled."""
+        if not note or not note.strip():
+            raise DueError("unsettle needs a note: why it was not paid")
+        due = self.get(conn, due_id, lock=True)
+        if due is None:
+            return None
+        handler = getattr(self.subject(due.kind), "on_unsettled", None)
+        if handler is None:
+            raise DueError(f"subject kind {due.kind!r} has no on_unsettled")
+        moved = self._move(conn, due, DueState.CANCELLED, (DueState.SETTLED,),
+                           fact="due.unsettled", fact_data={"note": note.strip()[:500]},
+                           closed_at=self.now())  # fmt: skip
+        if moved is None:
+            return None
+        if moved.expectation_id is not None:
+            expect.cancel(conn, self.tables, moved.expectation_id)
+        action = f"due:unsettle:{moved.kind}"[:60]
+        conn.execute(
+            insert(self.tables.audit).values(actor_id=who, action=action, subject_id=moved.id)
+        )
         handler(conn, moved)
         return moved
 

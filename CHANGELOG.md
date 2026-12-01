@@ -6,6 +6,14 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-01
+### Added
+- `meydan.pay.dues.Dues.unsettle(conn, due_id, who=, note=)`: undo a settle (marked as covered,
+  but nobody paid). Only from `settled`; the due becomes `cancelled` (closed, its link expectation
+  cancelled, `settled_by` / `settled_note` kept), audited `due:unsettle:<kind>` by `who`, the fact
+  `due.unsettled` (with `note`, required) instead of `due.cancelled`. The subject's optional
+  `on_unsettled(conn, due)` makes it unpaid again; without one it is refused (`DueError`).
+
 ## [0.64.0] - 2026-12-01
 ### Added
 - `meydan.data.sync_role(conn, plan, metadata, role)`: the role a simulation reads through, kept

@@ -231,6 +231,46 @@ def test_settled_outside_a_checkout_by_an_organization_once(world):
     assert orders.heard == [("settled", "9"), ("paid", "9", late.id)]
 
 
+def test_a_settle_undone_cancels_the_due_once(world):
+    """Marked as covered, but nobody paid: undoing it cancels the due (its link stops), keeps who
+    settled it as history, records who undid it and why, and the app puts its subject back."""
+    engine, t, checkouts, dues, orders, clock, actor = world
+    orders.on_settled = lambda conn, d: orders.heard.append(("settled", d.subject_id))
+    with engine.begin() as c:
+        org = c.execute(insert(t.actors).values(kind="org").returning(t.actors.c.id)).scalar()
+        staff = c.execute(insert(t.actors).values(kind="person").returning(t.actors.c.id)).scalar()
+        due, token = dues.open(c, "order:20", actor)
+        with pytest.raises(pay.DueError):  # this app's orders have no on_unsettled
+            dues.unsettle(c, due.id, who=staff, note="they did not pay")
+    orders.on_unsettled = lambda conn, d: orders.heard.append(("unsettled", d.subject_id))
+    with engine.begin() as c:
+        assert dues.unsettle(c, due.id, who=staff, note="not settled") is None  # open: refused
+        with pytest.raises(pay.DueError):
+            dues.unsettle(c, due.id, who=staff, note="  ")  # a reason is required
+        dues.settle(c, due.id, by=org, note="covered by the partner", who=staff)
+        undone = dues.unsettle(c, due.id, who=staff, note="the partner did not pay")
+        assert undone.state == DueState.CANCELLED and undone.closed_at
+        assert undone.settled_by == org and undone.settled_note == "covered by the partner"
+        assert dues.unsettle(c, due.id, who=staff, note="again") is None  # once
+        assert dues.resolve(c, token) is None  # its link stops working
+        actions = c.scalars(select(t.audit.c.action)).all()
+        assert "due:unsettle:order" in actions and "due:unsettled:order" in actions
+        facts = c.execute(select(t.events.c.kind, t.events.c.data)).all()
+        assert ("due.unsettled", {"subject": "order:20", "note": "the partner did not pay"}) in [
+            (k, d) for k, d in facts
+        ]
+        assert "due.cancelled" not in [k for k, _ in facts]
+        fresh, _ = dues.open(c, "order:20", actor)  # a new due can be opened for it
+        assert fresh.id != due.id and fresh.state == DueState.OPEN
+    with engine.begin() as c:
+        paid, _ = dues.open(c, "order:21", actor)
+        done = checkout(c, checkouts, paid, actor, Status.PAID)
+        dues.checkout_handler(checkouts)(c, done, Status.PENDING)
+        assert dues.unsettle(c, paid.id, who=staff, note="no") is None  # paid by a checkout
+        assert dues.get(c, paid.id).state == DueState.PAID
+    assert orders.heard[:2] == [("settled", "20"), ("unsettled", "20")]
+
+
 def test_someone_else_pays_it_when_a_payer_is_set(world):
     engine, t, _, dues, _, _, actor = world
     with engine.begin() as c:

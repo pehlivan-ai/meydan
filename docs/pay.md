@@ -223,6 +223,14 @@ recorded it. The app fulfils it in its subject's optional `on_settled(conn, due)
 settling that kind is refused). The link then opens as paid until `readable_until`. A checkout
 paid anyway still counts (`settled` -> `paid`, `on_paid` runs): the app decides whether to refund.
 
+`unsettle(due_id, who=, note=)`: undo a settle (it was marked as covered, but nobody paid). Only
+from `settled` (a due a checkout paid is `paid`; money given back is a refund, never this); the due
+becomes `cancelled` (closed, its link stops), `settled_by` / `settled_note` stay as history, `who`
+is audited (`due:unsettle:<kind>`) and `note` (required) says why, in the fact `due.unsettled`
+(emitted instead of `due.cancelled`, so notices about a lost payment don't fire). The app's
+optional `on_unsettled(conn, due)` makes its subject unpaid again (it may open a new due, which gets
+a new link); without one, undoing is refused.
+
 Seams, not built: taking a due over ("I'll pay it": set `payer_id`, the next card goes to them),
 and one checkout for several dues (a basket: a group's tickets), where the provider allows it
 (some take one participant per session).
