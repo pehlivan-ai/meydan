@@ -6,6 +6,14 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-01
+### Added
+- `meydan.channels.local.LocalChannel`: a channel that sends nothing, for local development. The
+  runtime, outbox and every flow work as in production; each message (a sign-in code too) is
+  printed where the app runs and its outbox row reads `sent` (ids `local.<hex>`).
+  `refuse_in_production(credential=)`: the startup check an app runs when it picks it (a local
+  channel next to a real channel credential stops the app). docs/getting-started.md, step 2.
+
 ## [0.66.0] - 2026-12-01
 ### Added
 - `meydan.data.operational(sim=counts(...))`: an operational table may offer its counts to a

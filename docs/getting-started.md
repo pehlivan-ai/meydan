@@ -40,6 +40,13 @@ With a Postgres of your own, set `DATABASE_URL` in `.env` instead of starting `d
 Run `try.py` after every change: it is your app with a fake channel, so nothing you try
 reaches a person.
 
+The same holds for the whole app on your machine: build the runtime with
+`meydan.channels.local.LocalChannel` instead of a real channel and every flow works as in
+production (outbox, sign-in codes, reminders), but nothing is sent: each message is printed where
+the app runs (`docker compose logs -f app`), a sign-in code too, and its outbox row reads `sent`.
+Choose it with an explicit setting, and call `refuse_in_production(credential=<the channel's
+token>)` at startup: a local channel next to a real credential stops the app.
+
 ### 3. Let it talk to people
 
 Get what the [bring-up list](bring-up.md) names (rows 1 to 8), put the values in `.env`, then:
