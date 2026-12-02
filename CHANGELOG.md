@@ -6,6 +6,18 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-02
+### Added
+- **`meydan.forms`** (docs/forms.md), experimental: an app's questions (`Form`, `Field`: kinds
+  `text`, `full_name` (two words), `choice`; Pydantic models, so a form an organizer edits is
+  plain data) asked on any surface and checked in code (`check`, `Invalid` with a reason code).
+  meydan asks, checks and tells; the app keeps: its `Subject` (`answers`, `save`,
+  `on_complete`) says what is answered, keeps each checked answer where it wants and decides what
+  a complete form means. `Forms(tables, forms)`: forms by name, or a function that finds one when
+  asked. `give` (an agent's tool, a page), `missing`, `ask` (the next choice as buttons or a
+  list on an expectation of kind `form`; `handler()` gives a press and asks the next),
+  `Form.json_schema`. Facts `form.answered` (key and surface, never the value), `form.completed`.
+
 ## [0.68.0] - 2026-12-02
 ### Added
 - **`meydan.runtime.hold`** (docs/hold.md): `hold(conn, tables, inbox_id, seconds, reason,
