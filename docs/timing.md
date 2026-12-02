@@ -8,11 +8,35 @@ People write a thought in pieces, fix typos, step away to check or ask someone, 
 An agent that answers each message at once interrupts them; one that never writes again loses
 them. Timing makes one decision, the same each time: **send now, or wait, until when, and why**.
 
-```python
-from meydan.timing import Timing, model_decider
+## Setting it up, from one line to your own
 
-Runtime(engine, tables, channel, handler, timing=Timing(model_decider(model), tz="Europe/Istanbul"))
+| Level | Code | What you get |
+|---|---|---|
+| Nothing | (no `timing`) | answered `debounce_s` (2.5 s) after the last message, as before |
+| One line | `Runtime(..., timing=Timing(model))` | the default decision, asked of `model` (a Pydantic AI model or its name) |
+| One knob | `Timing(model, patience="patient")` | every wait doubled (`quick`: halved); a time the person named is kept |
+| Follow-ups off | `Timing(model, follow_ups=0)` | they are answered, never looked at again on our own |
+| Your kinds and times | `Timing(model, decision=MyDecision)` | your `Wait` kinds, each with its description and time |
+| Your decider | `Timing(decide)` | any `async (Moment, decision) -> decision`: rules, a small fast model |
+| By hand | `hold(...)`, `follow_up(...)` | your code holds a message or sets a follow-up (after sending a payment link) |
+
+### Operations: switch it without a release
+
+```python
+Runtime(..., timing=Timing.from_env(model, clock=clock))
 ```
+
+`Timing.from_env` reads `TimingSettings` from the environment (or `.env`), so a deploy's
+environment turns it on step by step and back:
+
+| Variable | Default | |
+|---|---|---|
+| `TIMING` | `on` | `off`: no timing (None), answered `debounce_s` after the last message |
+| `TIMING_PATIENCE` | `normal` | `quick` or `patient` |
+| `TIMING_FOLLOW_UPS` | `1` | `0`: no follow-ups; more: that many in a row without an answer |
+
+A careful start: `TIMING=on`, `TIMING_FOLLOW_UPS=0` (waits only); then `1` once the waits read
+right. `meydan.dev` shows every wait and follow-up, and moves time ahead to see them.
 
 ## When it decides
 

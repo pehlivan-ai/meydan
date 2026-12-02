@@ -287,3 +287,38 @@ async def test_the_model_reads_the_lines_whose_they_are_and_the_time():
     assert "Now: Wednesday 2026-12-02 18:30 +0300" in text
     assert "- (+4.0s) agent: 'Shall I book it?'" in text
     assert m.last_from == "agent"
+
+
+async def test_one_line_sets_it_up_and_one_knob_scales_every_wait():
+    t = Timing("test")  # a model's name: its decider is made from it
+    assert callable(t.decide) and t.kinds["opening"].after == timedelta(seconds=30)
+    patient = Timing("test", patience="patient")
+    assert patient.kinds["in_pieces"].after == timedelta(minutes=4)
+    assert patient.kinds["their_move"].after == timedelta(hours=2)
+    assert Timing("test", patience="quick").kinds["fixing"].after == timedelta(seconds=10)
+    assert patient.kinds["nothing"].after is None
+    with pytest.raises(ValueError, match="patience"):
+        Timing("test", patience="eager")  # type: ignore[arg-type]
+
+
+async def test_operations_set_it_from_the_environment(monkeypatch):
+    for name in ("TIMING", "TIMING_PATIENCE", "TIMING_FOLLOW_UPS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir("/")  # no .env here
+    t = Timing.from_env("test", timeout_s=3)
+    assert (t.patience, t.follow_ups, t.timeout_s) == ("normal", 1, 3)
+    monkeypatch.setenv("TIMING", "off")
+    assert Timing.from_env("test") is None
+    monkeypatch.setenv("TIMING", "on")
+    monkeypatch.setenv("TIMING_PATIENCE", "patient")
+    monkeypatch.setenv("TIMING_FOLLOW_UPS", "0")
+    t = Timing.from_env("test", follow_ups=3)  # what operations set comes first
+    assert (t.patience, t.follow_ups) == ("patient", 0)
+
+
+async def test_without_follow_ups_a_time_they_name_is_answered_and_never_looked_at_again(db):
+    rt = setup(db, by_last_line(), follow_ups=0)
+    receive(rt, [msg("w1", "I'll look tonight", T0)])
+    await step(rt)
+    assert sent(rt) == ["got: I'll look tonight"]
+    assert conversation(rt).follow_up_at is None

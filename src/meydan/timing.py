@@ -1,9 +1,11 @@
 """Timing: after each message, send now or wait, until when, and why (extras `runtime`; the
 model decider needs `agent`).
 
-    from meydan.timing import Timing, model_decider
+    from meydan.timing import Timing
 
-    Runtime(engine, tables, channel, handler, timing=Timing(model_decider(model)))
+    Runtime(engine, tables, channel, handler, timing=Timing(model))        # the defaults
+    Timing(model, patience="patient", follow_ups=0)                         # one knob each
+    Runtime(..., timing=Timing.from_env(model))  # TIMING=off, TIMING_PATIENCE, TIMING_FOLLOW_UPS
 
 The same decision runs when the person writes and when the agent has written:
 
@@ -24,6 +26,7 @@ they wrote, answer now; the agent wrote, no follow-up. A channel whose messages 
 """
 
 import asyncio
+import inspect
 import logging
 import re
 import uuid
@@ -33,8 +36,9 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args, get_origin
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 from pydantic.fields import FieldInfo
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine, func, select
 
 from meydan.bus import DomainEvent, PermanentError, Subscriber
@@ -185,21 +189,73 @@ def kinds(decision: type[BaseModel]) -> dict[str, Kind]:
     return found
 
 
+# How long to wait for the person, all of a decision's times at once: quick halves them, patient
+# doubles them. A time the person named is kept as they said it.
+PATIENCE = {"quick": 0.5, "normal": 1.0, "patient": 2.0}
+Patience = Literal["quick", "normal", "patient"]
+
+
+class TimingSettings(BaseSettings):
+    """What operations may change without a release, from the environment (or `.env`):
+    TIMING=off turns timing off (the runtime answers `debounce_s` after the last message),
+    TIMING_PATIENCE=quick|normal|patient, TIMING_FOLLOW_UPS=0 (no follow-ups) or more."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
+
+    enabled: bool = Field(True, validation_alias=AliasChoices("TIMING", "timing"))
+    patience: Patience = Field(
+        "normal", validation_alias=AliasChoices("TIMING_PATIENCE", "timing_patience")
+    )
+    follow_ups: int = Field(
+        1, ge=0, validation_alias=AliasChoices("TIMING_FOLLOW_UPS", "timing_follow_ups")
+    )
+
+    @field_validator("enabled", mode="before")
+    @classmethod
+    def _switch(cls, v: Any) -> Any:
+        return {"on": True, "off": False}.get(str(v).strip().lower(), v)
+
+
+def _decider(model_or_decide: Any) -> Decide:
+    """A decider as given (an async `(Moment, decision) -> decision`), or one asking this model
+    (a Pydantic AI model or its name)."""
+    if inspect.iscoroutinefunction(model_or_decide) or inspect.iscoroutinefunction(
+        getattr(model_or_decide, "__call__", None)  # noqa: B004 (an object whose call is async)
+    ):
+        return model_or_decide
+    return model_decider(model_or_decide)
+
+
 class Timing:
+    """`Timing(model)`: the default decision, asked of `model` (a Pydantic AI model or its name),
+    or of any async decider. `patience` scales every time; `follow_ups=0`: none (they are
+    answered, never looked at again on our own). `Timing.from_env(model)`: the same, with what
+    operations set (`TimingSettings`), or None when TIMING=off."""
+
     def __init__(
         self,
-        decide: Decide,
+        model: Any,
         decision: type[BaseModel] = Decision,
         *,
+        patience: Patience = "normal",
+        follow_ups: int = 1,
         timeout_s: float = 10.0,
         tz: str = "UTC",
         most: timedelta = timedelta(hours=24),
-        follow_ups: int = 1,
         lines: int = 10,
         clock: "Clock | None" = None,
     ):
-        self.kinds = kinds(decision)
-        self.decide, self.decision = decide, decision
+        if patience not in PATIENCE:
+            raise ValueError(f"patience is one of {list(PATIENCE)}, not {patience!r}")
+        if follow_ups < 0:
+            raise ValueError("follow_ups is 0 or more")
+        factor = PATIENCE[patience]
+        self.kinds = {
+            name: Kind(k.after * factor if k.after is not None else None, k.follow_up)
+            for name, k in kinds(decision).items()
+        }
+        self.patience = patience
+        self.decide, self.decision = _decider(model), decision
         # The app's clock (the time the model is told, and places a time they name in); waits are
         # kept on the database's. They differ only where the app's is moved (meydan.dev).
         self.clock = clock
@@ -209,6 +265,16 @@ class Timing:
         self.engine: Engine | None = None
         self.t: RuntimeTables | None = None
         self.rules: Rules = DEFAULT
+
+    @classmethod
+    def from_env(cls, model: Any, **options: Any) -> "Timing | None":
+        """Timing as operations set it in the environment (`TimingSettings`): None when
+        TIMING=off. `options` are the app's (decision, timeout_s, clock, ...); the environment's
+        patience and follow-ups come before the app's."""
+        ops = TimingSettings()
+        if not ops.enabled:
+            return None
+        return cls(model, **{**options, "patience": ops.patience, "follow_ups": ops.follow_ups})
 
     @property
     def hold_new_s(self) -> float:
@@ -252,6 +318,10 @@ class Timing:
             return
         if self.kinds[kind].follow_up:  # the next step is theirs: answer now, look again then
             why = f"follow up ({kind}): {decided.reason}"
+            if self.follow_ups == 0:  # no follow-ups: only answered now
+                said = f"send ({kind}): {why}"
+                await asyncio.to_thread(self._hold, event.subject_id, 0, said, True)
+                return
             await asyncio.to_thread(
                 self._answer_then_follow_up, event.subject_id, conversation_id, at, kind, why
             )
@@ -447,7 +517,9 @@ __all__ = [
     "Line",
     "Moment",
     "Send",
+    "PATIENCE",
     "Timing",
+    "TimingSettings",
     "Wait",
     "describe",
     "duration",

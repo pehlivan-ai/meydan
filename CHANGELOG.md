@@ -6,6 +6,20 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.70.0] - 2026-12-02
+### Added
+- `meydan.timing` set up from one line to your own: `Timing(model)` (a Pydantic AI model or
+  its name; an async decider still works), `patience="quick"|"normal"|"patient"` (every wait
+  halved or doubled), and `Timing.from_env(model, ...)`: what operations set in the environment
+  (`TimingSettings`: `TIMING=on|off`, `TIMING_PATIENCE`, `TIMING_FOLLOW_UPS`), None when off.
+  docs/timing.md, "Setting it up".
+### Fixed
+- `Timing(follow_ups=0)` sets no follow-up at all: a time the person names ("back at noon") is
+  answered now and not looked at again (it used to set one).
+### Upgrade
+- `Timing(decide, ...)`: the first argument is now `model`, a model or a decider; positional
+  calls are unchanged.
+
 ## [0.69.1] - 2026-12-02
 ### Fixed
 - A message answered without a turn (a button press an interceptor answered, meydan expect, so
