@@ -148,6 +148,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.operator` | A person on the team takes over a conversation, writes as themselves, and gives it back. | [operator](docs/operator.md) | available (`api`) |
 | `meydan.notify` | Web Push notifications to the team's own devices. | [notify](docs/notify.md) | available (`notify`) |
 | `meydan.bus` | The bus: domain events and their subscribers (transactional outbox, durable pub/sub): an event written once where it happened; each subscriber gets its own copy, retried with backoff, dead with the reason, never held up by another. The runtime's "message ingested" and "seen" run on it. (`meydan.events` until 0.56.) | [bus](docs/bus.md) | available (`runtime`) |
+| `meydan.live` | Something changed, and everyone watching hears at once: an event states one thing's value and version, published in the transaction that made it (heard once it commits), one listening connection per process, each watcher only what it subscribed to and may see (`allow`), `reset` when it may have missed something. Served to browsers as Server-Sent Events (`meydan.live.web`), with signed links to watch one thing without a session. | [live](docs/live.md) | experimental (`runtime`, web `api`) |
 | `meydan.events` | Organized events (a concert, a conference, a festival), their crew and roles: the people who run an event, each with roles the app's kind defines, held as meydan.access assignments; participation, tickets and a program are seams. | [events](docs/events.md) | experimental (`access`) |
 | `meydan.network` | An optional module (nothing in meydan's core uses it) for observing an app's growth structure: who is tied to whom, and how: append-only, typed ties between people (invited, interested, came together), an address followed to its owner once it is known. It describes and prescribes nothing; what a tie means (whom not to ask again, whom to suggest) is the app's query, not a built-in rule. Not measured yet. | [network](docs/network.md) | experimental |
 | `meydan.touchpoints` | The moments an app speaks to people (a reminder, an invitation, a spot that opened), written once with their words and buttons and sent on any channel; on WhatsApp the template is the touchpoint's reviewed copy, used outside the window. | [touchpoints](docs/touchpoints.md) | experimental |
@@ -283,6 +284,7 @@ Each recipe is a few lines in your app. The docs have the code.
 | let a person on the team take over a conversation | `meydan.operator` | [operator](docs/operator.md) |
 | notify the team's phones | `meydan.notify` | [notify](docs/notify.md) |
 | act on something that happened, in its own time (and another process) | `meydan.bus` | [bus](docs/bus.md) |
+| show a change as it happens (an order ready, a queue moving, a price), on a page or a screen | `meydan.live` | [live](docs/live.md) |
 | run an admin service next to your app | `meydan.auth`, `meydan.observe` | [getting-started](docs/getting-started.md#an-admin-service-next-to-your-app) |
 
 A recipe moves into meydan when several real apps need it. Until then, a few clear lines in your

@@ -6,6 +6,36 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.71.0] - 2026-12-02
+### Added
+- **`meydan.live`** (docs/live.md), experimental: something changed, and everyone watching it
+  hears at once. An event states one thing's value and its version (`Event`: name, key,
+  version, data), published in the transaction that changed it (`publish(conn, name, data,
+  key=, version=)`: heard once it commits, never if it rolls back; shorter than 8000 bytes as
+  Postgres requires, so ids and a status, not documents). `publish_now(engine, ...)` is for
+  truth from outside the database (a loop reading a source).
+  `Hub.of(engine)`: one listening connection per process, each event to the subscriptions it
+  matches (`subscribe(names, key=, allow=, latest=, buffer=)`: a name hears what is under it;
+  `latest` keeps the newest version per thing for a watcher that is behind). A watcher that may
+  have missed something gets `reset` (too far behind, or the connection dropped and came back).
+  Subscribing returns only once listening has started, so "subscribe, load while holding events,
+  apply newer versions" misses nothing. `LiveUnavailableError` when the database doesn't answer;
+  `Hub.stats()` for health checks. Live is for timeliness, never integrity: what must happen is
+  a row, a bus subscriber or a message.
+  The parts are separate, each with its seam: `events`, `transport` (the `Transport` port,
+  `PostgresTransport`), `fanout` (pure: `Selector`, `Fifo` and `Latest` buffers, `Fanout`),
+  `hub`, `links`.
+  `Links(secret)`: signed, short-lived links to watch one thing without a session (a link in a
+  message); `previous=` rotates the secret.
+- **`meydan.live.web`** (extra `api`): a subscription as Server-Sent Events on FastAPI's own SSE.
+  `ready` first, each event under its name as `{key, version, data}`, then `reset`. `allow=` is
+  required on every stream (a rule, or `web.anyone` for what is public on purpose).
+  `web.link(links)` is the dependency that opens a link (404 otherwise). docs/live.md has the
+  browser side in a few lines.
+### Upgrade
+- The `api` extra needs `fastapi>=0.135` (for `fastapi.sse`); the `runtime` extra needs
+  `psycopg>=3.2.10`.
+
 ## [0.70.0] - 2026-12-02
 ### Added
 - `meydan.timing` set up from one line to your own: `Timing(model)` (a Pydantic AI model or

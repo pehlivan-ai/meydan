@@ -923,7 +923,7 @@ wheels = [
 
 [[package]]
 name = "meydan"
-version = "0.70.0"
+version = "0.71.0"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },
@@ -989,7 +989,7 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'bridge'", specifier = ">=43" },
     { name = "cryptography", marker = "extra == 'pay'", specifier = ">=43" },
     { name = "dnspython", marker = "extra == 'email'", specifier = ">=2.6" },
-    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.115" },
+    { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.135" },
     { name = "httpx", marker = "extra == 'llm'", specifier = ">=0.28" },
     { name = "httpx", marker = "extra == 'pay'", specifier = ">=0.28" },
     { name = "httpx", marker = "extra == 'runtime'", specifier = ">=0.28" },
@@ -999,7 +999,7 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'media'", specifier = ">=11" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'booking'", specifier = ">=3.2" },
     { name = "psycopg", extras = ["binary"], marker = "extra == 'pay'", specifier = ">=3.2" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'runtime'", specifier = ">=3.2" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'runtime'", specifier = ">=3.2.10" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pydantic-ai-slim", extras = ["google", "openrouter"], marker = "extra == 'llm'", specifier = ">=2.61" },
     { name = "pydantic-evals", marker = "extra == 'eval'", specifier = ">=2.61" },
