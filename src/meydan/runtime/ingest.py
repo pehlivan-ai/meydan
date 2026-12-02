@@ -152,8 +152,10 @@ def seen(rt: "Runtime") -> Subscriber:
         r = await asyncio.to_thread(_row, rt, event.subject_id) if event.subject_id else None
         if r is None:
             raise PermanentError("no such message")
-        if r["read_at"] is not None or r["processed_at"] is not None:
-            return None  # answered (typing marked it read) or seen already
+        if r["read_at"] is not None:
+            return None  # seen already (a turn's typing marks it read)
+        if r["processed_at"] is not None and not rt.presence.typing:
+            return None  # answered with presence off: nothing to mark
         if await asyncio.to_thread(_taken_over, rt, r["conversation_id"]):
             return None  # a person has it: "seen" when one of them opens it (StaffSeen)
         await rt.channel.mark_read(r["to"], r["message_id"])

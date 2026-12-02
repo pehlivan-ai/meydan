@@ -140,9 +140,8 @@ class Receiver(_Part):
             if result is None:
                 continue
             i = self.t.inbox
-            conn.execute(
-                update(i).where(i.c.id == inbox_id).values(processed_at=_clock(), read_at=_clock())
-            )
+            # answered, not seen: the read receipt still goes (ingest.seen), as for any message
+            conn.execute(update(i).where(i.c.id == inbox_id).values(processed_at=_clock()))
             self.enqueue(
                 conn,
                 channel=m.channel,

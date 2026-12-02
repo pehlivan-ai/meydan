@@ -114,6 +114,22 @@ async def test_answered_messages_get_no_separate_read_receipt(db):
     assert await rt.bus_once() == 1 and ch.events == []  # handled: nothing to mark
 
 
+async def test_a_message_answered_without_a_turn_is_still_seen(db):
+    """A button press answered in code (an interceptor: meydan expect) gets its read receipt like
+    any message; a reaction, recorded without a turn, too."""
+    from meydan.runtime.types import Intercepted
+
+    ch = FakeChannel()
+    rt = runtime(db, reply, ch, presence=Presence(read_after_s=1))
+    rt.intercept.append(lambda conn, m, routed: Intercepted((Outbound.text_message("ok"),)))
+    receive(rt, [msg("b1", "Orta", T0)])
+    a_second_passes(rt)
+    assert await rt.bus_once() == 1 and ch.events == [("read", "b1")]
+    with rt.engine.connect() as c:
+        row = c.execute(select(rt.t.inbox)).one()
+    assert row.read_at is not None and row.processed_at is not None
+
+
 async def test_bubbles_stay_paced_after_a_slow_turn(db):
     async def slow_two(turn):
         await asyncio.sleep(0.5)  # thinking: the turn's transaction is older than its replies

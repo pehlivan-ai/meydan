@@ -6,6 +6,13 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.69.1] - 2026-12-02
+### Fixed
+- A message answered without a turn (a button press an interceptor answered, meydan expect, so
+  `meydan.forms` and `meydan.party` too; a reaction) gets its read receipt like any other: it was
+  marked read in the database only, and the channel never heard it (no blue ticks). With
+  `Presence(typing=False)` an answered message still gets none, as before.
+
 ## [0.69.0] - 2026-12-02
 ### Added
 - **`meydan.forms`** (docs/forms.md), experimental: an app's questions (`Form`, `Field`: kinds
