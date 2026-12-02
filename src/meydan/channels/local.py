@@ -13,6 +13,7 @@ channel credential (a production `.env`) is a mistake, and the app does not star
 
 import sys
 import uuid
+from datetime import UTC, datetime
 from typing import TextIO
 
 from meydan.channels.base import Inbound, Outbound
@@ -60,6 +61,9 @@ class LocalChannel:
     def __init__(self, name: str = "whatsapp", out: TextIO | None = None):
         self.name = name
         self._out = out
+        # When "typing…" was last shown, by the message it was shown on: what the person would
+        # see now (meydan.dev reads it; a channel drops the indicator after a while or a reply).
+        self.typing_shown: dict[str, datetime] = {}
 
     def _print(self, line: str) -> None:
         print(line, file=self._out or sys.stdout, flush=True)
@@ -69,7 +73,7 @@ class LocalChannel:
         return f"{PREFIX}{uuid.uuid4().hex}"
 
     async def typing(self, from_number: str, message_id: str) -> None:
-        pass
+        self.typing_shown[message_id] = datetime.now(UTC)
 
     async def mark_read(self, from_number: str, message_id: str) -> None:
         pass

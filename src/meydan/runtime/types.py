@@ -43,7 +43,8 @@ class Channel(Protocol):
 
 @dataclass(frozen=True)
 class Turn:
-    """Everything someone sent since the last turn, in the order they sent it."""
+    """Everything someone sent since the last turn, in the order they sent it (none when the
+    agent looks again on its own: `why`)."""
 
     conversation_id: uuid.UUID
     channel: str
@@ -56,6 +57,13 @@ class Turn:
     # What the app's routing found out about the sender (`route_by`): a role, a profile, a
     # credential. None unless a resolver set it; meydan never reads it.
     resolved: Any = None
+    # Why this turn runs when something chose its time: the latest message's hold reason, or
+    # the follow-up's (then `messages` is empty: the agent looks again on its own).
+    why: str | None = None
+    # Since the last reply that went out: what turns did whose replies were not sent (the person
+    # wrote again first), and what they were going to say. The agent does not do it again.
+    done: Sequence[str] = ()
+    unsent: Sequence[str] = ()
 
     @property
     def text(self) -> str:
@@ -83,8 +91,15 @@ FailureReply = Callable[[Turn, Any], Sequence[Outbound]]
 
 @dataclass
 class RuntimeConfig:
-    debounce_s: float = 2.5  # wait this long after a person's last message before replying
-    max_wait_s: float = 8.0  # ...but never longer than this after their first unanswered one
+    debounce_s: float = 2.5  # the wait after a message nobody held (meydan.runtime.hold)
+    # Each new message starts held this long, so that whatever decides its hold (on the bus) has
+    # time to: it holds it sooner or later (`meydan.runtime.hold`). None: no starting hold.
+    hold_new_s: float | None = None
+    max_wait_s: float = 30.0  # at most this long after the first unanswered message
+    # A message during a turn drops the turn's reply; the next turn answers all, told what was
+    # done (`Turn.done`) and what was going to be said (`Turn.unsent`). At most this many times
+    # per burst (a person pasting in pieces, two agents writing to each other): then it goes.
+    max_supersede: int = 2
     max_turn_attempts: int = 3  # then give up on those messages (poison message guard)
     # A turn that fails for a passing reason (the model's provider is down) is tried again after
     # these waits, the last one repeating. It is given up when the channel no longer lets us

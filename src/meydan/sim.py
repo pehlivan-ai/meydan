@@ -6,7 +6,7 @@ it. The app builds its schema there (its migrations, or `metadata.create_all`), 
 what its data classes let cross (meydan.data): marked catalog rows, and for personal tables only
 their counts, which the app turns into synthetic people. Nothing else reaches it.
 
-    with Sandbox(admin_url) as box:                      # CREATE DATABASE sim_<random>
+    with Sandbox(admin_url) as box:      # CREATE DATABASE sim_<random> (purpose="dev": dev_...)
         build(box.url)                                   # the app's migrations
         counts = fill(plan(metadata, "sim"), source, box.engine)
         make_people(box.engine, counts)                  # the app's generator
@@ -18,16 +18,30 @@ The source is read only: `fill` runs SELECTs in a read-only transaction.
 
 import re
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import Engine, MetaData, Table, create_engine, func, select, text
+from sqlalchemy import (
+    CheckConstraint,
+    Engine,
+    MetaData,
+    Table,
+    create_engine,
+    func,
+    inspect,
+    select,
+    text,
+)
 from sqlalchemy.engine import make_url
+from sqlalchemy.schema import AddConstraint, CreateColumn, DropConstraint
 
 from meydan.data import Plan
 
-NAME = re.compile(r"^sim_[a-z0-9_]{1,40}$")
+# A sandbox is named for what it is for: `sim_` a simulation run, `dev_` a developer writing to
+# their app on their machine (meydan.dev). Both are thrown away; nothing else is a sandbox.
+PURPOSES = ("sim", "dev")
+NAME = re.compile(r"^(sim|dev)_[a-z0-9_]{1,40}$")
 
 
 class SandboxError(Exception):
@@ -40,10 +54,12 @@ class Sandbox:
     `admin_url` is any database on that server whose user may CREATE DATABASE; it is only used
     to create and drop the sandbox."""
 
-    def __init__(self, admin_url: str, name: str | None = None):
-        self.name = name or f"sim_{secrets.token_hex(4)}"
+    def __init__(self, admin_url: str, name: str | None = None, *, purpose: str = "sim"):
+        if purpose not in PURPOSES:
+            raise SandboxError(f"a sandbox is for one of {PURPOSES}, not {purpose!r}")
+        self.name = name or f"{purpose}_{secrets.token_hex(4)}"
         if not NAME.match(self.name):
-            raise SandboxError(f"a sandbox's name is sim_ and [a-z0-9_]: {self.name!r}")
+            raise SandboxError(f"a sandbox's name is sim_ or dev_, then [a-z0-9_]: {self.name!r}")
         self._admin = make_url(admin_url)
         self.url = self._admin.set(database=self.name).render_as_string(hide_password=False)
         self._engine: Engine | None = None
@@ -123,4 +139,28 @@ def fill(plan: Plan, metadata: MetaData, source: Engine, target: Engine) -> list
 Builder = Callable[[str], None]
 
 
-__all__ = ["Builder", "Count", "Sandbox", "SandboxError", "fill"]
+def catch_up(engine: Engine, tables: Iterable[Table]) -> list[str]:
+    """In a sandbox only: bring tables an app's migrations built for an older meydan up to these
+    definitions (a newer meydan, being developed): missing columns are added, check constraints
+    replaced. Returns what changed. Refuses any database that is not a sandbox's (`sim_`, `dev_`):
+    a real database changes through the app's migrations, never through this."""
+    database = engine.url.database or ""
+    if not NAME.match(database):
+        raise SandboxError(f"catch_up runs only in a sandbox (sim_, dev_), not in {database!r}")
+    changed: list[str] = []
+    with engine.begin() as conn:
+        have = inspect(conn)
+        for table in tables:
+            present = {c["name"] for c in have.get_columns(table.name)}
+            for column in table.columns:
+                if column.name not in present:
+                    ddl = CreateColumn(column).compile(dialect=conn.dialect)
+                    conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN {ddl}'))
+                    changed.append(f"{table.name}.{column.name}")
+            for check in (c for c in table.constraints if isinstance(c, CheckConstraint)):
+                conn.execute(DropConstraint(check, if_exists=True))
+                conn.execute(AddConstraint(check))
+    return changed
+
+
+__all__ = ["Builder", "Count", "Sandbox", "SandboxError", "catch_up", "fill"]

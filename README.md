@@ -126,7 +126,7 @@ are in Postgres, so the app needs no message broker and no cache.
 
 | Module | What it does | Docs | Status |
 |---|---|---|---|
-| `meydan.runtime` | Stores each message once (idempotent on its id) and finds who wrote it. Runs one turn per conversation at a time. Paces and delivers replies, retries with backoff, and stops with the reason. | [identity](docs/identity.md), [routing](docs/routing.md), [presence](docs/presence.md), [failures](docs/failures.md) | available |
+| `meydan.runtime` | Stores each message once (idempotent on its id) and finds who wrote it. Holds a burst until the person has finished, then runs one turn per conversation at a time; looks at a conversation again later (a follow-up) unless the person writes first. Paces and delivers replies, retries with backoff, and stops with the reason. | [identity](docs/identity.md), [routing](docs/routing.md), [hold](docs/hold.md), [presence](docs/presence.md), [failures](docs/failures.md) | available |
 | `meydan.channels.whatsapp` | WhatsApp Cloud API. Checks the signature, reads webhooks, sends text, templates, map pins, choices, contact cards, images and link buttons from the number that the person wrote to. | [bring-up](docs/bring-up.md) | available |
 | `meydan.channels.telegram` | Telegram Bot API. Bots as endpoints, long polling, text and inline buttons. | [telegram](docs/telegram.md) | available |
 | `meydan.channels.instagram` | Instagram direct messages to a professional account: text, quick replies, reads. The person writes first, and there are no templates. | [instagram](docs/instagram.md) | available |
@@ -135,6 +135,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.runtime.expect` | Asks with buttons and waits for the answer (invites, confirmations). Checks who pressed, and when. | [expect](docs/expect.md) | available |
 | `meydan.runtime.endpoints` | Your own numbers and mail addresses, and their health. | [endpoints](docs/endpoints.md) | available |
 | `meydan.agent` | Pydantic AI adapter: tools, history from the transcript, a time limit, usage records. Tool results that say what their fields mean, and a test that nothing the model reads is undescribed. | [tools](docs/tools.md) | available |
+| `meydan.timing` | When the agent writes: after each message, the person's and its own, send now or wait, until when and why. A Pydantic decision whose wait kinds each carry a description and a time; the default covers a greeting, a typo, a thought in pieces, the next step being theirs, a time they named, nothing to answer. | [timing](docs/timing.md) | experimental (`runtime`, `agent`) |
 | `meydan.reply` | A reply as bubbles, then attachments (a map pin, a photo, a contact card, a link button, choices). The model names a thing, and your code finds it. The shape is checked where the model makes it. | [reply](docs/reply.md) | available |
 | `meydan.media` | Files that you send, kept once by their SHA-256, in a store that you choose (Postgres by default). | [media](docs/media.md) | available |
 | `meydan.tools` | The tool contract: the person comes from the channel, never from the model. | `meydan.tools` docstring | available |
@@ -155,6 +156,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.bridge` | Events from outside systems (a stakeholder's software, a payment provider): signed with Standard Webhooks (shared secret or public key), stored once, handled by your code in a worker with retries. Connections and their credentials (ours or theirs, rotating; a token for calling them, a secret they sign with) in the database. An event can complete an expectation (a reference in a link). `python -m meydan.bridge send` plays the other side. | [bridges](docs/bridges.md) | available (`runtime`, `bridge`, routes `api`) |
 | `meydan.vault` | Secrets sealed at rest (AES-256-GCM), keys that rotate. | `meydan.vault` docstring | available (`bridge`) |
 | `meydan.eval` | Scenarios for an agent, on Pydantic Evals. | `meydan.eval` docstring | available |
+| `meydan.dev` | A local page where you write to your app as a synthetic actor: the conversation as the person sees it, and a console of why each message waited, each turn and follow-up, and what waits now, with buttons to run it now or move time ahead. Only with a local channel. | `meydan.dev` docstring | experimental (`runtime`, `api`) |
 | `templates/instance` | A small working app with its Compose stack, CI/CD and a deploy by digest with rollback. | [getting-started](docs/getting-started.md) | available |
 | planning | Plan state machine, group consensus, matching, waiting list and backfill. | [architecture](docs/architecture.md) | planned |
 | peers | Typed agent-to-agent messages between roles, later between instances. | [architecture](docs/architecture.md) | planned |
@@ -295,6 +297,8 @@ WhatsApp channel, so you can check each line yourself.
   person.
 - One turn per conversation at a time, also with several workers.
 - A burst of messages becomes one turn, in the order that the person sent them.
+- A message that arrives while the agent is thinking replaces its reply with one that answers
+  both, unless the turn already changed something.
 - Replies go out in order, from the number that the person wrote to.
 - A failed send is retried with backoff, then stopped with the reason. It is never dropped
   silently.
@@ -428,7 +432,7 @@ into meydan when real instances need it. The order can change.
 |---|---|---|
 | 1 | **Proactive messages**: reminders and offers on a schedule, the 24-hour window with a template fallback, consent per purpose. *Started:* templates with buttons, template state, contacts that we start, ask and wait. | outbox, templates, clock |
 | 2 | **Data classes and environments**: every table classed, an environment type that switches real effects off, the gate at the model's door. Security first: what privacy, retention and simulation stand on. | tables, vault, privacy |
-| 3 | **Simulation**: `sandbox`, then `population` (a kept, growing synthetic population; segments later as a part of their own); `gated` stays experimental. | data classes, clock, eval, observe |
+| 3 | **Simulation**: `sandbox`, then `population` (a kept, growing synthetic population; segments later as a part of their own); `gated` stays experimental. *Next:* **live public data** for development and simulation: what the agent tells anyone (schedule, events, places left) pulled from the live database through the role that may read only it, and kept minutes-fresh on the developer's machine; personal data never leaves; synthetic people served as real ones are ([simulation](docs/simulation.md#live-public-data-proposed)). | data classes, clock, eval, observe |
 | 4 | **Outcome ledger**: which conversation led to which booking, and who confirmed it. | booking, conversations |
 | 5 | **Handoff**: the agent gives a conversation to a person. *Landed:* takeover and handback by the team (`meydan.operator`), the second channel (Telegram). Calendar adapters. | operator, runtime |
 | 6 | **Relations** between actors (acts for, member of), and addresses linked on proof. | identity claims |

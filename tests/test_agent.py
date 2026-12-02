@@ -5,6 +5,7 @@ import asyncio
 import threading
 import uuid
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -16,10 +17,11 @@ from pydantic_ai.models.test import TestModel
 from meydan.agent import as_tool, handler, history
 from meydan.channels.base import Address, Inbound, Outbound
 from meydan.clock import TR, Clock
+from meydan.observe import TurnContext, turn_scope
 from meydan.reply import Reply
 from meydan.runtime import Turn
 from meydan.runtime.conversation import Said
-from meydan.tools import ToolContext, ToolError
+from meydan.tools import ToolContext, ToolError, reads
 
 ACTOR = uuid.uuid4()
 T0 = datetime(2026, 11, 11, 12, 0, tzinfo=UTC)
@@ -70,6 +72,27 @@ async def test_a_business_rule_failure_is_a_result_the_model_can_explain():
     tool = as_tool(join_list, context)
     assert tool(None, day="2026-11-13", guests=9) == {"error": "at most four guests"}
     assert tool(None, day="2026-11-13") == {"joined": "2026-11-13"}
+
+
+async def test_a_tool_that_returns_marks_its_turn_as_acted_unless_it_only_reads():
+    @contextmanager
+    def context(run_ctx):
+        yield ToolContext(actor_id=ACTOR, session=[])
+
+    @reads
+    def free_days(ctx: ToolContext) -> list[str]:
+        """The days with room left."""
+        return ["2026-11-13"]
+
+    for fn, kwargs, acted in [
+        (free_days, {}, False),
+        (join_list, {"day": "2026-11-13", "guests": 9}, False),  # refused: nothing changed
+        (join_list, {"day": "2026-11-13"}, True),
+    ]:
+        ctx = TurnContext(uuid.uuid4(), uuid.uuid4(), ACTOR)
+        with turn_scope(ctx):
+            as_tool(fn, context)(None, **kwargs)
+        assert ctx.acted is acted, fn.__name__
 
 
 async def test_a_tool_must_take_a_context():
@@ -171,3 +194,17 @@ async def test_the_apps_hooks_run_off_the_event_loop():
     await handler(agent, now=now, messages=messages)(a_turn("selam"))
     assert seen["now"] != main
     assert seen["messages"] != main
+
+
+async def test_the_model_is_told_why_a_turn_runs_when_something_chose_its_time():
+    reply = handler(Agent(answers("Hello"), output_type=Reply))
+    looking = replace(a_turn("x"), messages=(), why="follow up (their_move): we offered a slot")
+    assert reply.prompt(looking) == (
+        "(No new message from them: you are looking at the conversation again on your own. "
+        "follow up (their_move): we offered a slot)"
+    )
+    held = replace(a_turn("and"), why="in_pieces, until 19:42: mid-sentence")
+    assert reply.prompt(held) == (
+        "and\n\n(You waited for more before answering: in_pieces, until 19:42: mid-sentence)"
+    )
+    assert reply.prompt(replace(a_turn("court 5?"), why="send: a question")) == "court 5?"

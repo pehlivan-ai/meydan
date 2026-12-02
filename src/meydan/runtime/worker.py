@@ -1,24 +1,35 @@
 """Turns: "seen" shortly after a message arrives, then one turn per conversation at a time
-(debounced, resequenced, single writer), with "typing…", the app's handler, and failures
-recorded (poison messages given up after a few attempts)."""
+(after the latest message's hold, resequenced, single writer), with "typing…", the app's handler,
+and failures recorded (poison messages given up after a few attempts). A message that arrives
+during a turn supersedes its reply, unless the turn acted (`RuntimeConfig.max_supersede`).
+A follow-up that is due runs a turn with no new messages (meydan.runtime.follow_up). Each turn
+that sends something records `turn.replied` (meydan.bus)."""
 
 import asyncio
 import logging
 import uuid
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import Connection, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 
+from meydan.bus import emit
 from meydan.channels.base import Address, Inbound, Outbound
+from meydan.channels.local import render
 from meydan.observe.context import TurnContext, turn_scope
 from meydan.observe.record import write_turn
 from meydan.runtime.failures import Failure, classify
+from meydan.runtime.follow_up import drop as drop_follow_up
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import Turn, _clock, _Part
 
 log = logging.getLogger("meydan.runtime")
+# A turn sent something (its replies are in the outbox): subject_id is the conversation, data
+# {"turn_id", "replies", "follow_up"}. What should come next (meydan.timing) listens to it.
+REPLIED = "turn.replied"
 
 
 def taken_over_now(t: RuntimeTables, conversation_id):
@@ -38,6 +49,15 @@ class Worker(_Part):
         """Only this runtime's channel's messages (`Runtime.serves`); every one without a name."""
         return [self.t.inbox.c.channel == self.serves] if self.serves else []
 
+    def _latest_reply_after(self):
+        """When the conversation's latest unprocessed message lets its turn run (aggregate)."""
+        i = self.t.inbox
+        at = func.coalesce(
+            i.c.reply_after, i.c.received_at + timedelta(seconds=self.cfg.debounce_s)
+        )
+        latest = func.array_agg(aggregate_order_by(at, i.c.received_at.desc(), i.c.id.desc()))
+        return latest[1]
+
     def _due_conversations(self) -> list[uuid.UUID]:
         i = self.t.inbox
         now = _clock()
@@ -55,7 +75,9 @@ class Worker(_Part):
             .group_by(i.c.conversation_id)
             .having(
                 (
-                    (func.max(i.c.received_at) <= now - timedelta(seconds=self.cfg.debounce_s))
+                    # The latest message's hold has passed (meydan.runtime.hold)...
+                    (self._latest_reply_after() <= now)
+                    # ...or the first one has waited long enough.
                     | (func.min(i.c.received_at) <= now - timedelta(seconds=self.cfg.max_wait_s))
                 )
                 # Every message's content is in the system (a photo kept), or waited for long
@@ -77,15 +99,48 @@ class Worker(_Part):
         done = 0
         for key in keys:
             done += await self._turn(key)
+        for key in await asyncio.to_thread(self._due_follow_ups):
+            done += await self._follow_up_turn(key)
         return done
 
-    def _claim(self, conn: Connection, key: uuid.UUID) -> list[dict[str, Any]] | None:
+    def _due_follow_ups(self) -> list[uuid.UUID]:
+        """Conversations whose follow-up is due and where nothing from the person waits."""
+        cv, i = self.t.conversations, self.t.inbox
+        waiting = exists().where(i.c.conversation_id == cv.c.id, i.c.processed_at.is_(None))
+        q = (
+            select(cv.c.id)
+            .where(
+                cv.c.follow_up_at <= _clock(),
+                ~waiting,
+                ~taken_over_now(self.t, cv.c.id),
+                *([cv.c.channel == self.serves] if self.serves else []),
+            )
+            .order_by(cv.c.follow_up_at)
+            .limit(self.cfg.batch)
+        )
+        with self.engine.connect() as conn:
+            return list(conn.scalars(q))
+
+    def _lock(self, conn: Connection, key: uuid.UUID) -> bool:
         lock = func.pg_try_advisory_xact_lock(func.hashtextextended(f"conversation:{key}", 0))
-        if not conn.scalar(select(lock)):
-            return None  # another worker is in a turn for this conversation
+        return bool(conn.scalar(select(lock)))  # False: another worker is in a turn for it
+
+    def _claim(self, conn: Connection, key: uuid.UUID) -> list[dict[str, Any]] | None:
+        if not self._lock(conn, key):
+            return None
+        i = self.t.inbox
+        rows = conn.execute(
+            self._rows()
+            .where(i.c.conversation_id == key, i.c.processed_at.is_(None))
+            .order_by(i.c.sent_at, i.c.id)  # Resequencer: the sender's order, not arrival
+        ).mappings()
+        return [dict(r) for r in rows]
+
+    def _rows(self):
+        """Inbox rows with who sent them, on which endpoint, and the actor they are now."""
         i, ident, cv, cl = self.t.inbox, self.t.identities, self.t.conversations, self.t.claims
         ep = ident.alias("endpoint")
-        rows = conn.execute(
+        return (
             select(
                 i,
                 ident.c.scheme.label("sender_scheme"),
@@ -105,10 +160,7 @@ class Worker(_Part):
                 & (cl.c.state == "active")
                 & cl.c.valid_to.is_(None),
             )
-            .where(i.c.conversation_id == key, i.c.processed_at.is_(None))
-            .order_by(i.c.sent_at, i.c.id)  # Resequencer: the sender's order, not arrival
-        ).mappings()
-        return [dict(r) for r in rows]
+        )
 
     async def _turn(self, key: uuid.UUID) -> int:
         conn = await asyncio.to_thread(self.engine.connect)
@@ -124,6 +176,11 @@ class Worker(_Part):
                 return 0
             turn = _turn_from_rows(key, rows)
             last = rows[-1]["message_id"]
+            if rows[-1]["hold_reason"] not in (None, "new"):  # "new": nothing decided it
+                turn = replace(turn, why=rows[-1]["hold_reason"])
+            done, unsent = await asyncio.to_thread(self._not_said, conn, key)
+            if done or unsent:
+                turn = replace(turn, done=done, unsent=unsent)
             started_at = await asyncio.to_thread(conn.scalar, select(_clock()))
             ctx = TurnContext(uuid.uuid4(), key, turn.actor_id)
             refresh = None
@@ -151,6 +208,11 @@ class Worker(_Part):
                 if _taken_over(conn, self.t, key):
                     trans.rollback()
                     return False
+                # The person wrote again while the agent was thinking: the next turn answers all.
+                if self._superseded(conn, key, ids, rows, ctx):
+                    trans.rollback()
+                    self._record_superseded(turn, ids, ctx, started_at, replies)
+                    return False
                 self.enqueue(
                     conn,
                     channel=turn.channel,
@@ -173,12 +235,216 @@ class Worker(_Part):
                     messages_in=len(ids),
                     messages_out=len(replies),
                 )
+                self._replied(conn, turn, ctx, len(replies), follow_up=False)
                 trans.commit()
                 return True
 
             return 1 if await asyncio.to_thread(commit) else 0
         finally:
             await asyncio.to_thread(conn.close)
+
+    def _not_said(self, conn: Connection, key: uuid.UUID) -> tuple[list[str], list[str]]:
+        """What this turn takes over: the agent's replies still waiting to be sent (the person
+        wrote again first: they become `superseded`), and since the last reply that went out,
+        what turns did and what they were going to say. In the turn's transaction: a turn that
+        fails leaves them as they were."""
+        o, tu = self.t.outbox, self.t.turns
+        conn.execute(
+            update(o)
+            .where(o.c.conversation_id == key, o.c.status == "pending", o.c.author == "agent")
+            .values(status="superseded", last_error="the person wrote again before it was sent")
+        )
+        went = conn.execute(
+            select(o.c.id, o.c.created_at)
+            .where(
+                o.c.conversation_id == key,
+                o.c.author == "agent",
+                o.c.status.in_(("sent", "delivered", "read")),
+            )
+            .order_by(o.c.id.desc())
+            .limit(1)
+        ).first()
+        unsent = conn.scalars(
+            select(o.c.message)
+            .where(
+                o.c.conversation_id == key,
+                o.c.status == "superseded",
+                *([o.c.id > went.id] if went else []),
+            )
+            .order_by(o.c.id)
+        ).all()
+        actions = conn.scalars(
+            select(tu.c.actions)
+            .where(
+                tu.c.conversation_id == key,
+                tu.c.actions.is_not(None),
+                *([tu.c.started_at > went.created_at] if went else []),
+            )
+            .order_by(tu.c.started_at)
+        ).all()
+        done = list(dict.fromkeys(a for each in actions if each for a in each))
+        return done, [render(Outbound.from_payload(m)) for m in unsent]
+
+    def _replied(self, conn: Connection, turn: Turn, ctx, n: int, *, follow_up: bool) -> None:
+        if n:
+            emit(
+                conn, self.t, REPLIED, key=str(ctx.turn_id), subject_id=turn.conversation_id,
+                channel=turn.channel,
+                data={"turn_id": str(ctx.turn_id), "replies": n, "follow_up": follow_up},
+            )  # fmt: skip
+
+    async def _follow_up_turn(self, key: uuid.UUID) -> int:
+        """The agent looks at the conversation again: a turn with no new messages, `Turn.why`
+        saying why. A message from the person that arrives meanwhile takes over (its turn
+        answers), unless this turn acted."""
+        conn = await asyncio.to_thread(self.engine.connect)
+        try:
+            trans = conn.begin()
+            found = await asyncio.to_thread(self._claim_follow_up, conn, key)
+            if found is None:
+                trans.rollback()
+                return 0
+            why, last = found
+            if last is None:  # nobody to write to: nothing ever came in
+                await asyncio.to_thread(drop_follow_up, conn, self.t, key)
+                trans.commit()
+                return 0
+            turn = replace(_turn_from_rows(key, [last]), messages=(), why=why)
+            started_at = await asyncio.to_thread(conn.scalar, select(_clock()))
+            ctx = TurnContext(uuid.uuid4(), key, turn.actor_id)
+            if self.presence.typing:
+                await self._typing(turn.to, last["message_id"], key)
+            try:
+                with turn_scope(ctx):
+                    replies = await self.handler(turn)
+            except Exception as e:
+                trans.rollback()
+                log.exception("follow-up turn failed for %s", key)
+                await asyncio.to_thread(self._follow_up_failed, turn, ctx, started_at, e)
+                return 0
+
+            def commit() -> bool:
+                if _taken_over(conn, self.t, key):
+                    trans.rollback()
+                    return False
+                i = self.t.inbox
+                wrote = exists().where(i.c.conversation_id == key, i.c.processed_at.is_(None))
+                if conn.scalar(select(wrote)):
+                    trans.rollback()  # they wrote meanwhile: their message decides what's next
+                    self._record_superseded(turn, [], ctx, started_at, replies)
+                    return False
+                if replies:
+                    self.enqueue(
+                        conn, channel=turn.channel, conversation_id=key, from_number=turn.to,
+                        to=turn.sender.value, recipient_identity_id=turn.sender_identity_id,
+                        messages=replies, turn_id=ctx.turn_id, author="agent",
+                    )  # fmt: skip
+                drop_follow_up(conn, self.t, key)
+                write_turn(
+                    conn, self.t, ctx, channel=turn.channel, started_at=started_at,
+                    status="replied", messages_in=0, messages_out=len(replies),
+                )  # fmt: skip
+                self._replied(conn, turn, ctx, len(replies), follow_up=True)
+                trans.commit()
+                return True
+
+            return 1 if await asyncio.to_thread(commit) else 0
+        finally:
+            await asyncio.to_thread(conn.close)
+
+    def _claim_follow_up(
+        self, conn: Connection, key: uuid.UUID
+    ) -> tuple[str | None, dict[str, Any] | None] | None:
+        """(why, the conversation's latest message) when its follow-up is still due, else None."""
+        if not self._lock(conn, key):
+            return None
+        cv, i = self.t.conversations, self.t.inbox
+        # No row lock: the advisory lock keeps turns apart, and a message arriving now must
+        # not wait for this turn to drop the follow-up (its turn decides; see commit).
+        due = conn.execute(
+            select(cv.c.follow_up_why).where(cv.c.id == key, cv.c.follow_up_at <= _clock())
+        ).first()
+        waiting = exists().where(i.c.conversation_id == key, i.c.processed_at.is_(None))
+        if due is None or conn.scalar(select(waiting)):
+            return None
+        last = (
+            conn.execute(
+                self._rows().where(i.c.conversation_id == key).order_by(i.c.sent_at.desc()).limit(1)
+            )
+            .mappings()
+            .first()
+        )
+        return due.follow_up_why, dict(last) if last else None
+
+    def _follow_up_failed(
+        self, turn: Turn, ctx: TurnContext, started_at: datetime, exc: BaseException
+    ) -> None:
+        """Recorded and dropped: a follow-up is not retried (a person's message is, not ours)."""
+        with self.engine.begin() as conn:
+            drop_follow_up(conn, self.t, turn.conversation_id)
+            write_turn(
+                conn, self.t, ctx, channel=turn.channel, started_at=started_at, status="failed",
+                messages_in=0, messages_out=0, error=f"follow-up: {exc!r}"[:500],
+            )  # fmt: skip
+
+    def _superseded(
+        self, conn: Connection, key: uuid.UUID, ids: list, rows: list[dict[str, Any]], ctx
+    ) -> bool:
+        """A newer message waits and this burst was superseded fewer than `max_supersede` times.
+        A turn that acted is superseded too: its reply is kept as not sent, and the next turn is
+        told what was done (`Turn.done`, `Turn.unsent`)."""
+        if self.cfg.max_supersede <= 0:
+            return False
+        i, tu = self.t.inbox, self.t.turns
+        newer = exists().where(
+            i.c.conversation_id == key, i.c.processed_at.is_(None), i.c.id.not_in(ids)
+        )
+        if not conn.scalar(select(newer)):
+            return False
+        first = min(r["received_at"] for r in rows)
+        times = conn.scalar(
+            select(func.count()).where(
+                tu.c.conversation_id == key,
+                tu.c.status == "superseded",
+                tu.c.started_at >= first,
+            )
+        )
+        return times < self.cfg.max_supersede
+
+    def _record_superseded(
+        self,
+        turn: Turn,
+        ids: list,
+        ctx: TurnContext,
+        started_at: datetime,
+        replies: Sequence[Outbound],
+    ) -> None:
+        """Its model calls still cost money: recorded, with what it did, and its reply kept as
+        not sent (outbox `superseded`) for the next turn to be told."""
+        dropped = len(replies)
+        with self.engine.begin() as conn:
+            if replies:
+                self.enqueue(
+                    conn, channel=turn.channel, conversation_id=turn.conversation_id,
+                    from_number=turn.to, to=turn.sender.value,
+                    recipient_identity_id=turn.sender_identity_id, messages=replies,
+                    turn_id=ctx.turn_id, author="agent",
+                )  # fmt: skip
+                o = self.t.outbox
+                conn.execute(
+                    update(o).where(o.c.turn_id == ctx.turn_id).values(status="superseded")
+                )
+            write_turn(
+                conn,
+                self.t,
+                ctx,
+                channel=turn.channel,
+                started_at=started_at,
+                status="superseded",
+                messages_in=len(ids),
+                messages_out=0,
+                error=f"superseded: {dropped} messages not sent",
+            )
 
     async def _read_then_wait(
         self, conn: Connection, turn: Turn, rows: list[dict[str, Any]]

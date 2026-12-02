@@ -147,6 +147,71 @@ Column("updated_by", ForeignKey("people.id"), info=data.personal())  # held back
 - A marked table crosses into a `sandbox` by default. People never do, not even pseudonymized:
   pseudonymized data is still personal data, and synthetic data is not anonymous by itself.
 
+## Live public data (proposed)
+
+Proposed; the next part of simulation. The copy above is taken once per run. This part keeps the
+public data live wherever an app is developed or simulated.
+
+**What is public.** What the agent tells anyone who writes, without a role, is public by
+definition: the schedule, the week's program, events and workshops, their rules and prices, how
+many places are left. A developer working without it works on yesterday's problems; the team that
+runs the business changes it every day, in its console.
+
+**Three kinds of data in an app.**
+
+| Data | Example | Written by | In development and simulation |
+|---|---|---|---|
+| Public | schedule, events, workshops, rules, prices, places left | the team, live | live, read only |
+| Personal | people, their conversations, numbers, payments, who registered | people, the agent, the team | never; synthetic people instead |
+| The agent's behavior | prompt, tools, end-of-turn options | the developer | the developer's own code |
+
+**The default: one database, its public data pulled through the limited role.** The app keeps one
+database. The role that may read exactly the public columns (`sync_role`, audited) stays the
+boundary, and the pull through it is repeated, so the developer's copy is minutes old, not a run
+old. Locally the pulled data is kept untouched; what a developer or a simulation changes (a
+registration, a place taken) goes into a sandbox cloned from it (`CREATE DATABASE ... TEMPLATE`),
+which can be thrown away and cloned again.
+
+**Why not Postgres replication from the live database.** Logical replication's column lists and
+row filters are not a security boundary: a role with the REPLICATION attribute on a database that
+also holds personal rows can read them through a replication slot, whatever the publication says.
+An offline laptop's slot also keeps WAL on the server until its disk fills. Live replication fits
+only from a database that holds nothing but public data (two databases, below). Evidence:
+research, 2026-12 (PostgreSQL docs, tested on 18).
+
+**Published counts.** "18 of 24 places taken" comes from personal rows, but the agent tells
+anyone. The app declares such counts; meydan keeps them as public rows (a number, never a person)
+and publishes them with the rest.
+
+**Who the developer is.** By default the developer writes as anyone who writes from outside,
+without a role: the person every app serves first. Later a developer may also write as a synthetic
+member or team member, to see what those audiences see.
+
+**Every actor is served the same way.** Whoever writes is an actor in meydan: a human, an agent, or
+a synthetic actor made for development and simulation. From its first message an actor has an
+identity, a conversation and a history the service builds on (docs/identity.md). A synthetic
+actor, or a developer writing as one, takes the same path: settled from its first message, routed,
+remembered. Development and simulation differ from production only in where data comes from and
+where effects go, never in how an actor is served, so what is learned there holds. (Today an
+actor's kind is person, agent or org, and a synthetic actor is known only by living in a sandbox;
+whether it carries a mark of its own is open.)
+
+**Limits.**
+
+- Public has an audience: some events are shown only to testers, some prices only to members.
+  The marks say for whom data is public; development sees what anyone sees.
+- Free text can carry personal data in a public table (a note from the team naming someone).
+  Such columns are marked and reviewed, or held back.
+- What is public one row at a time can tell more as a continuous stream. Only what the agent
+  would actually say is published.
+- A check: a synthetic stranger's conversation must touch only public data; a tool that reads
+  personal data for a stranger fails the test.
+
+**Planned: two databases.** An app may keep its public data in a database of its own and its
+customers' data in another that never leaves the server. Only then can development follow the
+public data live (a subscription to the public database, which holds nothing else). Nothing in
+meydan supports it yet.
+
 ## Persona notes
 
 LLM-played users are not people: across published studies they are more polite and ask more
@@ -183,7 +248,10 @@ pages on them, the way an ops console is built on production's.
 |---|---|
 | Data classes (`meydan.data`), what crosses (`plan`), held by the database (`grants`), checked (`audit`) | experimental, 0.62.0 (`audit` 0.63.0, `sync_role` / `open_role` 0.64.0) |
 | A sandbox database and copying into it (`meydan.sim.Sandbox`, `fill`) | experimental, 0.62.0 |
+| Writing to the app yourself as a synthetic actor (`meydan.dev`); a sandbox caught up with a newer meydan (`catch_up`) | experimental, 0.68.0 |
 | Environments (`prod`, `sim`, `dev`, `test`) that switch real effects off | planned |
+| Live public data: a repeated pull through the limited role, a sandbox cloned from it; published counts; audiences | proposed (next) |
+| Two databases, public and personal | planned |
 | Field marks, a gate at the model's door, `assert_private` ([privacy.md](privacy.md#planned)) | planned |
 | `Clock` with an injectable source | available |
 | `meydan.eval` (scenarios on Pydantic Evals) | available |

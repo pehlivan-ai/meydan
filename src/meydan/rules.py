@@ -38,6 +38,9 @@ class ChannelRules:
     receipts: frozenset[str] = field(default_factory=frozenset)  # "delivered", "read"
     # How "seen" leans: "under" (can be missing, never false), "over" (can be false), None.
     seen_bias: SeenBias | None = None
+    # A person sends one thought as several messages (a chat), or each message is whole (an
+    # email): whether a turn should wait for more.
+    in_pieces: bool | None = None
 
 
 WHATSAPP = ChannelRules(
@@ -49,6 +52,8 @@ WHATSAPP = ChannelRules(
     receipts=frozenset({"delivered", "read"}),
     # People can turn read receipts off: "seen" can be missing, never false.
     seen_bias="under",
+    # A chat: each line goes out as it is written.
+    in_pieces=True,
 )
 TELEGRAM = ChannelRules(
     # No reply window: a bot may write to anyone who started it. Telegram Bot API.
@@ -59,6 +64,8 @@ TELEGRAM = ChannelRules(
     button_payload_max=64,
     # Telegram reports no delivery or read receipts to bots.
     receipts=frozenset(),
+    # A chat: each line goes out as it is written.
+    in_pieces=True,
 )
 INSTAGRAM = ChannelRules(
     # The messaging window; up to 7 days after a Click-to-Direct ad, which an app sets itself.
@@ -69,12 +76,16 @@ INSTAGRAM = ChannelRules(
     # `messaging_seen` webhooks; people can turn read receipts off. Meta, Instagram "Webhooks".
     receipts=frozenset({"read"}),
     seen_bias="under",
+    # A chat: each line goes out as it is written.
+    in_pieces=True,
 )
 EMAIL = ChannelRules(
     # Delivery events from the provider; opens from a tracking pixel.
     receipts=frozenset({"delivered", "read"}),
     # Open pixels fire when a mail client prefetches images: "seen" can be false.
     seen_bias="over",
+    # A mail is written whole, then sent.
+    in_pieces=False,
 )
 
 

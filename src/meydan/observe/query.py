@@ -74,6 +74,7 @@ class Overview(BaseModel):
     replied: int
     failed: int
     gave_up: int
+    superseded: int  # replies dropped because the person wrote again (RuntimeConfig.max_supersede)
     cost_usd: Decimal | None
     cost_exact_share: float | None  # share of cost reported by providers (vs. estimated)
     avg_turn_s: float | None
@@ -108,6 +109,7 @@ def overview(
             func.avg(seconds),
             func.max(seconds),
             func.count(tu.c.conversation_id.distinct()),
+            func.count().filter(tu.c.status == "superseded"),
         ).where(tu.c.started_at >= since)
     ).one()
     messages_in = conn.scalar(select(func.count()).where(i.c.received_at >= since))
@@ -120,6 +122,7 @@ def overview(
         replied=row[1],
         failed=row[2],
         gave_up=row[3],
+        superseded=row[9],
         cost_usd=cost,
         cost_exact_share=float(row[5] / cost) if cost else None,
         avg_turn_s=round(float(row[6]), 2) if row[6] is not None else None,
@@ -993,7 +996,7 @@ def problems(
     since = conn.scalar(select(_clock() - timedelta(hours=hours)))
     failed = conn.execute(
         select(tu.c.started_at, tu.c.status, tu.c.conversation_id, tu.c.error).where(
-            tu.c.status != "replied", tu.c.started_at >= since
+            tu.c.status.in_(("failed", "gave_up")), tu.c.started_at >= since
         )
     ).all()
     dead = conn.execute(

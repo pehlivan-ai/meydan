@@ -116,6 +116,8 @@ async def test_transcript_orders_both_sides_on_one_clock(db):
     # The sender's device clock is a day ahead: it must not reorder the transcript.
     receive(rt, [msg("w1", "bir", T0 + timedelta(days=1))])
     await rt.work_once()
+    while await rt.send_once():  # said before the next message comes
+        pass
     receive(rt, [msg("w2", "iki", T0 + timedelta(days=1, seconds=1))])
     await rt.work_once()
     with rt.engine.connect() as c:

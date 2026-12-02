@@ -12,6 +12,9 @@ is rows (`meydan.runtime.transcript`). This module is the one place that knows P
   from that context, never from an argument the model supplied.
 - A `ToolError` (a business rule) becomes `{"error": "..."}`, which the model can explain. The
   context manager still sees the exception, so it can roll back.
+- A tool that returns records what its turn did (`meydan.observe.acted`), unless it is marked
+  `meydan.tools.reads`: if the person writes again before the reply is sent, the next turn is
+  told what was done and what was going to be said (`Turn.done`, `Turn.unsent`).
 - `tool(fn, context)` is `as_tool` as a Pydantic AI `Tool`, and also tells the model what the
   tool returns when the return type describes its fields. `undescribed_tool(fn)` and
   `assert_tool_described(*fns)` are for your tests: the tool, its parameters and what it returns,
@@ -61,6 +64,7 @@ from pydantic_ai.messages import (
 
 from meydan.channels.base import Outbound, describe, seen_kind
 from meydan.clock import Clock
+from meydan.observe.context import acted
 from meydan.runtime.conversation import Said
 from meydan.tools import ToolContext, ToolError
 
@@ -75,13 +79,18 @@ def as_tool(fn: Callable[..., Any], context: Context) -> Callable[..., Any]:
     if not params:
         raise TypeError(f"{fn.__name__} takes no ToolContext: a tool is fn(ctx, **params)")
 
+    only_reads = getattr(fn, "__meydan_reads__", False)
+
     @functools.wraps(fn)
     def tool(ctx: RunContext[Any], **kwargs: Any) -> Any:
         try:
             with context(ctx) as tool_ctx:
-                return fn(tool_ctx, **kwargs)
+                result = fn(tool_ctx, **kwargs)
         except ToolError as e:
             return {"error": str(e)}
+        if not only_reads:
+            acted(fn.__name__)  # what was done: the next turn is told if this reply isn't sent
+        return result
 
     first = params[0].replace(annotation=RunContext[Any])
     tool.__signature__ = sig.replace(parameters=[first, *params[1:]])  # type: ignore[attr-defined]
@@ -223,6 +232,14 @@ NOW_NOTE = (
     "conversation, it is right and the earlier message is out of date."
 )
 NO_TEXT = "(a message with no text: a photo, a voice note)"
+# A turn with no new message (meydan.runtime.follow_up): the model is told why it writes now.
+FOLLOW_UP = (
+    "(No new message from them: you are looking at the conversation again on your own. {why})"
+)
+WAITED = "You waited for more before answering: {why}"
+# A reply that was not sent because they wrote again first (meydan.runtime: supersede).
+DONE = "Already done in a reply that was not sent (they wrote again meanwhile); not again: {done}"
+UNSENT = "You were going to say this, but it was not sent: {unsent}"
 
 
 def said(turn: Any) -> str:
@@ -269,6 +286,17 @@ class AgentHandler:
             lines.append(f"Now ({self.clock.zone}): {self.clock.format_datetime(self.clock.now())}")
         if self.now is not None:
             lines.extend(self.now(turn))
+        why = getattr(turn, "why", None)
+        if not turn.messages:
+            return FOLLOW_UP.format(why=why or "") + (
+                "\n\n(" + "\n".join(lines) + ")" if lines else ""
+            )
+        if why and not why.startswith(("send", "whole")):  # it held them (meydan.timing)
+            lines.append(WAITED.format(why=why))
+        if done := getattr(turn, "done", ()):
+            lines.append(DONE.format(done=", ".join(done)))
+        if unsent := getattr(turn, "unsent", ()):
+            lines.append(UNSENT.format(unsent=" / ".join(unsent)))
         text = self.said(turn) if self.said is not None else (said(turn) or NO_TEXT)
         return f"{text}\n\n(" + "\n".join(lines) + ")" if lines else text
 

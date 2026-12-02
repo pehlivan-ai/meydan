@@ -49,14 +49,17 @@ from meydan.ids import uuid7
 
 # held: a template message waiting for its template to become sendable again (out of the line).
 # cancelled: an agent reply not yet sent when a person took the conversation over (meydan.operator).
-OUTBOX_STATUSES = ("pending", "held", "sent", "delivered", "read", "failed", "dead", "cancelled")
+# superseded: never sent, the person wrote again first (the next turn is told what it was).
+OUTBOX_STATUSES = (
+    "pending", "held", "sent", "delivered", "read", "failed", "dead", "cancelled", "superseded"
+)  # fmt: skip
 ACTOR_KINDS = ("person", "agent", "org")
 CLAIM_STATES = ("proposed", "active")
 EXPECTATION_STATES = ("pending", "answered", "expired", "cancelled", "undeliverable")
 CLAIM_END_REASONS = ("revoked", "superseded", "dismissed", "expired")
 CONVERSATION_KINDS = ("direct", "thread", "group")
 PARTICIPANT_ROLES = ("self", "peer", "observer")
-TURN_STATUSES = ("replied", "failed", "gave_up")
+TURN_STATUSES = ("replied", "failed", "gave_up", "superseded")
 DELIVERY_STATUSES = ("pending", "sent", "gone", "failed")
 COST_SOURCES = ("provider", "estimate", "mixed")
 # pending: to be handled; done: handled; ignored: no handler for its type (kept, visible);
@@ -199,6 +202,10 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         Column("endpoint_identity_id", UUID(as_uuid=True), ref("identities"), nullable=False),
         Column("thread_key", String(255)),  # email thread root, group id, ...; null for direct
         now_col("created_at"),
+        # The agent looks at the conversation again then, unless the person writes first
+        # (meydan.runtime.follow_up); why, for that turn (`Turn.why`).
+        Column("follow_up_at", DateTime(timezone=True)),
+        Column("follow_up_why", Text),
         CheckConstraint(_in("kind", CONVERSATION_KINDS), name="kind"),
     )
     Index(
@@ -260,6 +267,10 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         Column("error", Text),
         # A turn that failed for a passing reason waits until then (`meydan.runtime.failures`).
         Column("retry_at", DateTime(timezone=True)),
+        # Held (meydan.runtime.hold): as the latest message, its turn runs no sooner than this
+        # (None: `debounce_s` after it arrived), and why.
+        Column("reply_after", DateTime(timezone=True)),
+        Column("hold_reason", Text),
         # Idempotent Receiver: channels deliver at least once.
         UniqueConstraint("channel", "message_id"),
     )
@@ -335,6 +346,9 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         Column("output_tokens", Integer, nullable=False, server_default="0"),
         Column("cost_usd", Numeric(14, 8)),  # None: no cost known
         Column("cost_source", String(20)),
+        # What it did (the tools that changed something), e.g. ["book"]: told to the next turn
+        # when this one's reply was not sent.
+        Column("actions", JSONB(none_as_null=True)),
         CheckConstraint(_in("status", TURN_STATUSES), name="status"),
         CheckConstraint(f"cost_source IS NULL OR {_in('cost_source', COST_SOURCES)}", name="cost"),
     )

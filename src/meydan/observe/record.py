@@ -50,6 +50,7 @@ def write_turn(
             output_tokens=sum(u.output_tokens for u in usage),
             cost_usd=sum(costs, Decimal(0)) if costs else None,
             cost_source=_cost_source({u.cost_source for u in usage}),
+            actions=list(ctx.actions) or None,
         )
     )
     if usage:

@@ -24,3 +24,10 @@ class ToolContext:
 
 class ToolError(Exception):
     """A business-rule failure the model should explain to the person."""
+
+
+def reads(fn: Any) -> Any:
+    """Mark a tool that only reads. Any other tool that returns records what its turn did
+    (`meydan.observe.acted`): told to the next turn if this turn's reply is not sent."""
+    fn.__meydan_reads__ = True
+    return fn

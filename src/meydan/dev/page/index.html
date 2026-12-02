@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>meydan dev</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <span class="brand">meydan <b>dev</b></span>
+    <span class="actor" title="A fictional number: a synthetic actor">
+      <span class="dot" aria-hidden="true"></span><span data-actor>…</span>
+    </span>
+    <button type="button" class="ghost" data-new-actor>New actor</button>
+    <span class="app-time" data-app-time hidden></span>
+    <span class="bar-note">Nothing leaves this machine</span>
+    <nav class="tabs" aria-label="Views">
+      <button type="button" aria-pressed="true" data-tab="chat">Chat</button>
+      <button type="button" aria-pressed="false" data-tab="console">Console</button>
+    </nav>
+  </header>
+
+  <main class="split" data-view="chat">
+    <section class="chat" aria-label="Conversation">
+      <header class="chat-head">
+        <span class="avatar" aria-hidden="true">A</span>
+        <span class="chat-who">
+          <strong>The app's agent</strong>
+          <small data-status>online</small>
+        </span>
+      </header>
+      <ol class="messages" role="list" aria-live="polite" data-messages></ol>
+      <form class="composer" data-composer>
+        <input name="text" autocomplete="off" placeholder="Message" aria-label="Message" autofocus>
+        <button type="submit" class="send-button" aria-label="Send">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6l-.1 6.5L15 12l-11.7 1.9z"/></svg>
+        </button>
+      </form>
+    </section>
+
+    <aside class="console" aria-label="Console">
+      <header class="console-head">
+        <h1>Console</h1>
+        <span class="console-sub">why it waited, each turn, what waits now</span>
+      </header>
+
+      <section class="waits" aria-labelledby="waits-title">
+        <h2 id="waits-title">Waiting</h2>
+        <ul class="wait-list" role="list" data-waits></ul>
+        <div class="skip" role="group" aria-label="Move time ahead">
+          <button type="button" class="primary" data-skip="now">Skip to it</button>
+          <button type="button" data-skip="60">+1 min</button>
+          <button type="button" data-skip="600">+10 min</button>
+          <button type="button" data-skip="3600">+1 h</button>
+        </div>
+      </section>
+
+      <section class="log" aria-labelledby="log-title">
+        <h2 id="log-title">Timeline</h2>
+        <ol class="events" role="list" data-events></ol>
+      </section>
+    </aside>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

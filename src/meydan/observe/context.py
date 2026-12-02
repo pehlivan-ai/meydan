@@ -17,6 +17,13 @@ class TurnContext:
     conversation_id: uuid.UUID
     actor_id: uuid.UUID | None
     usage: list["Usage"] = field(default_factory=list)
+    # What changed during the turn (`acted`): told to the next turn if this one's reply is not
+    # sent because the person wrote again.
+    actions: list[str] = field(default_factory=list)
+
+    @property
+    def acted(self) -> bool:
+        return bool(self.actions)
 
 
 _current: ContextVar[TurnContext | None] = ContextVar("meydan_turn", default=None)
@@ -34,6 +41,16 @@ def turn_scope(ctx: TurnContext) -> Iterator[TurnContext]:
         yield ctx
     finally:
         _current.reset(token)
+
+
+def acted(what: str = "acted") -> None:
+    """The current turn changed something (`what`: a tool's name). If the person writes again
+    before its reply is sent, the reply is not sent and the next turn is told what was done
+    (`Turn.done`). `meydan.agent` calls it after each tool not marked `meydan.tools.reads`.
+    Outside a turn it does nothing."""
+    ctx = _current.get()
+    if ctx is not None:
+        ctx.actions.append(what)
 
 
 def record_usage(*usage: "Usage") -> None:

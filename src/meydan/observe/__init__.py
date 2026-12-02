@@ -9,12 +9,13 @@ Your agent code reports model usage with one line, inside the turn:
 Deep traces (spans per model call and tool call) are a separate, optional OpenTelemetry export.
 """
 
-from meydan.observe.context import TurnContext, current_turn, record_usage, turn_scope
+from meydan.observe.context import TurnContext, acted, current_turn, record_usage, turn_scope
 from meydan.observe.usage import Usage, record_run, usage_from_messages
 
 __all__ = [
     "TurnContext",
     "Usage",
+    "acted",
     "current_turn",
     "record_run",
     "record_usage",

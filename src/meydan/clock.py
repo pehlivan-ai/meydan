@@ -37,6 +37,21 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+class Ahead:
+    """A clock source that can be moved ahead: real time, plus how far it was moved. For local
+    development only (meydan.dev moves it with the waits it skips): `Clock(zone, source=Ahead())`.
+    """
+
+    def __init__(self, base: Callable[[], datetime] = _utcnow):
+        self.base, self.by = base, timedelta(0)
+
+    def __call__(self) -> datetime:
+        return self.base() + self.by
+
+    def move(self, seconds: float) -> None:
+        self.by += timedelta(seconds=max(seconds, 0.0))
+
+
 @dataclass(frozen=True)
 class Clock:
     """An instance's clock. `source` is injectable so tests and simulations can freeze time."""

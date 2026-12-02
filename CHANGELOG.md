@@ -6,6 +6,75 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-02
+### Added
+- **`meydan.runtime.hold`** (docs/hold.md): `hold(conn, tables, inbox_id, seconds, reason,
+  answer=True)` holds an unanswered message: as the latest one, its turn runs no sooner than
+  `seconds` after it arrived. `answer=False`: it opens no turn alone. Deciding when a person has
+  finished is left to the app (a rule, a model on the bus); the runtime only holds.
+  `RuntimeConfig.hold_new_s`: each new message starts held this long, until something decides.
+- Supersede: a message that arrives before the agent's reply has gone out drops what was not
+  sent, and the next turn answers everything at once. During the turn: its reply is kept as not
+  sent (turn status `superseded`, its cost recorded). After it, while its bubbles still wait
+  (paced): the agent's reply waits behind a newer unanswered message, and the next turn takes
+  over what was not sent (outbox status `superseded`); answered without a turn, it goes out.
+  The next turn is told what was done and what was going to be said (`Turn.done`,
+  `Turn.unsent`; `meydan.agent` tells the model), so nothing is done twice or lost. At most
+  `RuntimeConfig.max_supersede` (2) times per burst. `meydan.observe.acted(what)` records what a
+  turn did (`turns.actions`); `meydan.agent` calls it with the tool's name after each tool that
+  returns, unless the tool is marked `@meydan.tools.reads`.
+- `meydan.rules`: `in_pieces` (a chat: a thought comes as several messages; an email: whole).
+- `Overview.superseded`.
+- **`meydan.timing`** (docs/timing.md): `Runtime(timing=Timing(model_decider(model)))`. After
+  each message, the person's (`message.ingested`) and the agent's (`turn.replied`), one decision:
+  send now, or wait until when and why. A Pydantic `Decision` (`reason` first, then `next: Send |
+  Wait`) whose wait kinds each carry a description and a time: `reply_after` (they are still
+  writing: hold their message, answer then) or `follow_up_after` (the next step is theirs: answer
+  now, look again then). The default: opening 30s, fixing 20s, in_pieces 2m (reply after);
+  their_move 1h, named_time (the time they named) (follow up after); nothing. An app writes its
+  own (`kinds(decision)` checks it). `Timing(clock=)`: the app's clock, the time the model reads.
+  A failed or late decider answers now and sets no follow-up.
+- **`meydan.runtime.follow_up`**: `follow_up(conn, tables, conversation_id, at, why)`, `drop`. The
+  agent looks at a conversation again at a time unless the person writes first: a turn with no
+  messages, `Turn.why` saying why. At most one per conversation; a message drops it.
+- `Turn.why`: why a turn runs when something chose its time (the hold's reason, or the
+  follow-up's); `meydan.agent` tells the model. `turn.replied` (`meydan.runtime.worker.REPLIED`):
+  a turn sent something.
+- **`meydan.dev`** (extras `runtime` + `api`): `routes(runtime, to=)`, a local page where a
+  developer writes to the app as a synthetic actor from a fictional number (+1 202 555-01xx),
+  through `runtime.receive`. Two sides: the conversation as the person sees it (seen, typing,
+  replies as sent, choices) and a console (why each message waited, each turn and follow-up with
+  its time and cost, what waits now). The console moves time ahead: to the next wait, +1 min,
+  +10 min, +1 h (`meydan.dev.skip`), and the app's clock as far (`routes(..., clock=)`).
+  "typing…" shows while the channel shows it (`LocalChannel.typing_shown`), and a reply's
+  buttons can be tapped: the tap arrives as a pressed button (`reply_payload` reads its id). `?as=<number>` opens an actor. Only with a `LocalChannel`. Parts:
+  `meydan.dev.timeline`, `meydan/dev/page/`.
+- `meydan.clock.Ahead`: a clock source that can be moved ahead, for local development
+  (`meydan.dev` moves it with the waits it skips).
+- `meydan.sim.Sandbox(..., purpose="dev")`: a sandbox named for its use, `dev_...` (a developer
+  writing to their app) or `sim_...` (a run, the default).
+- `meydan.sim.catch_up(engine, tables)`: in a sandbox only (`sim_`, `dev_`), adds the columns and
+  replaces the check constraints a newer meydan has, for apps whose migrations are older.
+### Fixed
+- `import meydan.bus` on its own no longer runs into an import cycle.
+### Changed
+- For every app, `timing` or not: an agent reply still waiting to go out (its bubbles are paced)
+  waits behind a newer unanswered message, and the turn that answers it takes over what was not
+  sent. A turn that acted is superseded too (it used to always send); the next turn is told
+  what it did (`Turn.done`).
+- `RuntimeConfig.max_wait_s` 8 → 30: a held burst may wait longer.
+- `observe.problems` lists only `failed` and `gave_up` turns.
+### Upgrade
+- Migration: `meydan_inbox.reply_after` (timestamptz, null), `meydan_inbox.hold_reason` (text,
+  null), `meydan_conversations.follow_up_at` (timestamptz, null), `follow_up_why` (text, null),
+  `meydan_turns.actions` (jsonb, null); the `meydan_turns` and `meydan_outbox` status checks
+  allow `superseded`.
+- A handler may now get a turn with no messages (a follow-up, only with `follow_up` or
+  `meydan.timing` in use): read `turn.why`.
+- A handler that writes without `meydan.agent` calls `meydan.observe.acted("what")` after a
+  change, so that if its reply is not sent the next turn is told (`turn.done`). Mark read-only
+  `meydan.agent` tools with `@reads`.
+
 ## [0.67.0] - 2026-12-01
 ### Added
 - `meydan.channels.local.LocalChannel`: a channel that sends nothing, for local development. The

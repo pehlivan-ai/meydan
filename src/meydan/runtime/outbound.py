@@ -122,7 +122,9 @@ class Outbox(_Part):
 
     def _lock_next(self, conn: Connection) -> dict[str, Any] | None:
         # The head of each conversation's queue only, so bubbles go out in order; SKIP LOCKED
-        # lets several senders work on different conversations at once.
+        # lets several senders work on different conversations at once. The agent's reply waits
+        # while a newer message from the person is unanswered: the next turn answers both, and
+        # takes over what was not sent (worker); answered without a turn, it goes out.
         row = (
             conn.execute(
                 text(
@@ -134,6 +136,10 @@ class Outbox(_Part):
                       ORDER BY conversation_id, id) head
                   ON head.id = o.id
                 WHERE o.next_attempt_at <= now()
+                  AND NOT (o.author = 'agent' AND EXISTS (
+                      SELECT 1 FROM {self.t.inbox.name} i
+                      WHERE i.conversation_id = o.conversation_id AND i.processed_at IS NULL
+                        AND i.received_at > o.created_at))
                 ORDER BY o.next_attempt_at
                 LIMIT 1
                 FOR UPDATE OF o SKIP LOCKED

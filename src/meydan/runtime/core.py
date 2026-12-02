@@ -22,7 +22,7 @@ import logging
 import uuid
 import warnings
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from meydan.bus import Subscriber
     from meydan.media import MediaStore
     from meydan.runtime.expect import Expectations
+    from meydan.timing import Timing
 from meydan.runtime.inbound import Receiver, Replied, replied_to
 from meydan.runtime.outbound import Outbox, backoff
 from meydan.runtime.presence import Presence
@@ -95,6 +96,7 @@ class Runtime:
         on_receive: Sequence[Observer] = (),
         media_store: "MediaStore | None" = None,
         subscribers: "Sequence[Subscriber]" = (),
+        timing: "Timing | None" = None,
     ):
         self.engine = engine
         self.t = tables
@@ -105,6 +107,13 @@ class Runtime:
             log.warning("the channel has no name: this runtime takes every channel's turns")
         self.handler = handler
         self.cfg = config or RuntimeConfig()
+        if timing is not None:  # when to answer and follow up (meydan.timing): it holds each
+            # new message while it decides, and a burst may wait as long as it allows
+            self.cfg = replace(
+                self.cfg,
+                hold_new_s=timing.hold_new_s,
+                max_wait_s=max(self.cfg.max_wait_s, timing.most.total_seconds()),
+            )
         self.presence = Presence.of(self.cfg.presence)
         # Answers to what we asked are matched before anything else sees them.
         self.expect = expect
@@ -125,8 +134,9 @@ class Runtime:
         # then seen: meydan.runtime.ingest) and the app's, run by the same loop.
         from meydan.bus import Bus  # noqa: PLC0415
 
+        timed = timing.bind(self) if timing is not None else []
         self.bus = Bus(
-            engine, tables, [*ingest.builtin(self), *subscribers], poll_s=self.cfg.poll_s
+            engine, tables, [*ingest.builtin(self), *subscribers, *timed], poll_s=self.cfg.poll_s
         )
 
     def receive(

@@ -1,0 +1,289 @@
+"""meydan.timing: send or wait after each message, the person's and the agent's own, through the
+runtime's hold and follow-up."""
+
+import asyncio
+from datetime import datetime, timedelta
+from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
+
+import pytest
+from conftest import T0, FakeChannel, msg, receive
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
+
+from meydan.channels.base import Outbound
+from meydan.observe import acted
+from meydan.rules import DEFAULT
+from meydan.runtime import Runtime, RuntimeConfig, Turn
+from meydan.timing import (
+    Decision,
+    Kind,
+    Line,
+    Moment,
+    Send,
+    Timing,
+    Wait,
+    describe,
+    duration,
+    kinds,
+)
+
+turns: list[Turn] = []
+
+
+async def echo(turn: Turn):
+    turns.append(turn)
+    if not turn.messages:
+        return [Outbound.text_message(f"following up: {turn.why}")]
+    return [Outbound.text_message(f"got: {turn.text}")]
+
+
+def send(reason="done"):
+    return Decision(reason=reason, next=Send(action="send"))
+
+
+def wait(kind, reason="", until=None):
+    return Decision(reason=reason, next=Wait(action="wait", kind=kind, until=until))
+
+
+def by_last_line(asked: list[Moment] | None = None):
+    async def decide(moment: Moment, decision):
+        if asked is not None:
+            asked.append(moment)
+        last = moment.lines[-1]
+        if last.who == "agent":
+            return wait("their_move", "we offered a slot") if "?" in last.text else wait("nothing")
+        if last.text.endswith("?"):
+            return send("a question")
+        if last.text == "thanks":
+            return wait("nothing", "a thanks")
+        if last.text == "I'll look tonight":
+            return wait("named_time", "they named a time", moment.now.replace(hour=20, minute=0))
+        return wait("in_pieces", "mid-sentence")
+
+    return decide
+
+
+def setup(db, decide, rules=None, **timing) -> Runtime:
+    turns.clear()
+    engine, tables = db
+    timed = Timing(decide, timeout_s=0.5, tz="Europe/Istanbul", **timing)
+    cfg = RuntimeConfig(debounce_s=0, chars_per_second=1e9, presence="instant", retry_wait_s=0)
+    return Runtime(engine, tables, FakeChannel(), echo, cfg, rules=rules, timing=timed)
+
+
+async def step(rt) -> None:
+    for _ in range(3):
+        await rt.bus_once()
+        await rt.work_once()
+        while await rt.send_once():
+            pass
+
+
+def sent(rt) -> list[str]:
+    return [text for _, _, text in rt.channel.sent]
+
+
+def conversation(rt):
+    cv = rt.t.conversations
+    with rt.engine.connect() as c:
+        return c.execute(select(cv.c.id, cv.c.follow_up_at, cv.c.follow_up_why)).one()
+
+
+def wipe(rt) -> None:
+    """A clean slate for the next round in one test."""
+    with rt.engine.begin() as c:
+        for table in reversed(rt.t.inbox.metadata.sorted_tables):
+            c.execute(table.delete())
+
+
+def due_now(rt) -> None:
+    cv = rt.t.conversations
+    with rt.engine.begin() as c:
+        c.execute(update(cv).values(follow_up_at=datetime.now(ZoneInfo("UTC")) - timedelta(1)))
+
+
+async def test_a_fragment_waits_and_the_question_after_it_is_answered_with_both(db):
+    rt = setup(db, by_last_line())
+    receive(rt, [msg("w1", "so about saturday", T0)])
+    await step(rt)
+    assert sent(rt) == []
+    receive(rt, [msg("w2", "is court 5 free?", T0 + timedelta(seconds=4))])
+    await step(rt)
+    assert sent(rt)[0] == "got: so about saturday\nis court 5 free?"
+    assert turns[0].why == "send: a question"
+    i = rt.t.inbox
+    with rt.engine.connect() as c:
+        first = c.execute(select(i.c.received_at, i.c.reply_after).where(i.c.message_id == "w1"))
+        received_at, after = first.one()
+    assert after - received_at == timedelta(minutes=2)  # in_pieces
+
+
+async def test_nothing_to_answer_opens_no_turn(db):
+    rt = setup(db, by_last_line())
+    receive(rt, [msg("w1", "thanks", T0)])
+    await step(rt)
+    assert sent(rt) == [] and turns == []
+
+
+async def test_when_the_next_step_is_theirs_the_agent_answers_now_and_looks_again_then(db):
+    rt = setup(db, by_last_line())
+    receive(rt, [msg("w1", "I'll look tonight", T0)])
+    await step(rt)
+    assert sent(rt) == ["got: I'll look tonight"]  # "ok": now, not tonight
+    assert turns[0].why.startswith("send (named_time): ")
+    _, at, why = conversation(rt)  # kept after our reply: their message chose it
+    assert why == "follow up (named_time): they named a time"
+    local = at.astimezone(ZoneInfo("Europe/Istanbul"))
+    assert (local.hour, local.minute) == (20, 0) or at - turns[0].messages[0].sent_at < timedelta(
+        days=1
+    )  # past 20:00 already: now, at the least
+
+
+async def test_after_our_reply_a_follow_up_runs_if_they_do_not_answer_once(db):
+    rt = setup(db, by_last_line())
+    receive(rt, [msg("w1", "any court free on saturday?", T0)])
+    await step(rt)  # answered; our reply has a "?"
+    turns.clear()
+
+    async def offer(turn):
+        return [Outbound.text_message("Court 5 at 10, shall I book it?")]
+
+    rt.handler = offer
+    receive(rt, [msg("w2", "which one?", T0 + timedelta(seconds=5))])
+    await step(rt)
+    _, at, why = conversation(rt)
+    assert at is not None and why == "follow up (their_move): we offered a slot"
+    rt.handler = echo
+    due_now(rt)
+    await step(rt)
+    assert turns[-1].messages == () and turns[-1].why == why
+    assert sent(rt)[-1] == f"following up: {why}"
+    assert conversation(rt).follow_up_at is None  # one follow-up in a row, by default
+
+
+async def test_a_message_before_the_follow_up_drops_it(db):
+    rt = setup(db, by_last_line())
+
+    async def offer(turn):
+        return [Outbound.text_message("Shall I book it?")]
+
+    rt.handler = offer
+    receive(rt, [msg("w1", "court 5?", T0)])
+    await step(rt)
+    assert conversation(rt).follow_up_at is not None
+    receive(rt, [msg("w2", "so", T0 + timedelta(seconds=30))])
+    assert conversation(rt).follow_up_at is None
+
+
+async def test_a_message_during_a_follow_up_takes_over_even_after_it_acted(db):
+    rt = setup(db, by_last_line())
+    told = []
+
+    async def offer(turn):
+        return [Outbound.text_message("Shall I book it?")]
+
+    rt.handler = offer
+    receive(rt, [msg("w1", "court 5?", T0)])
+    await step(rt)
+
+    async def follow_up_then_answer(turn):
+        if not turn.messages:
+            receive(rt, [msg("w2", "is 6 free?", T0 + timedelta(minutes=5))])
+            acted("hold_court")
+            return [Outbound.text_message("I kept court 5 for you.")]
+        told.append((list(turn.done), list(turn.unsent)))
+        return [Outbound.text_message(f"got: {turn.text}")]
+
+    rt.handler = follow_up_then_answer
+    due_now(rt)
+    await rt.work_once()
+    tu = rt.t.turns
+    with rt.engine.connect() as c:
+        last = c.scalars(select(tu.c.status).order_by(tu.c.started_at.desc())).first()
+    assert last == "superseded" and "I kept court 5 for you." not in sent(rt)
+    await step(rt)  # their message's turn: told what the follow-up did and was going to say
+    assert told == [(["hold_court"], ["I kept court 5 for you."])]
+    assert sent(rt)[-1] == "got: is 6 free?"
+
+
+async def test_a_failing_or_late_decider_answers_now_and_sets_no_follow_up(db, caplog):
+    async def broken(moment, decision):
+        raise RuntimeError("model down")
+
+    async def late(moment, decision):
+        await asyncio.sleep(5)
+
+    for decide in (broken, late):
+        rt = setup(db, decide)
+
+        async def offer(turn):
+            return [Outbound.text_message("Shall I book it?")]
+
+        rt.handler = offer
+        receive(rt, [msg(f"w-{decide.__name__}", "so", T0)])
+        await step(rt)
+        assert sent(rt) == ["Shall I book it?"]
+        assert conversation(rt).follow_up_at is None
+        wipe(rt)
+    assert "falling back" in caplog.text
+
+
+async def test_a_channel_whose_messages_are_whole_is_not_asked(db):
+    asked: list[Moment] = []
+    rt = setup(db, by_last_line(asked), rules=DEFAULT.but(whatsapp={"in_pieces": False}))
+    receive(rt, [msg("w1", "so", T0)])
+    await rt.bus_once()
+    await rt.work_once()
+    assert asked == [] and turns[0].why == "whole"
+
+
+async def test_the_decision_carries_its_times_and_is_checked():
+    assert kinds(Decision) == {
+        "opening": Kind(timedelta(seconds=30), follow_up=False),
+        "fixing": Kind(timedelta(seconds=20), follow_up=False),
+        "in_pieces": Kind(timedelta(minutes=2), follow_up=False),
+        "their_move": Kind(timedelta(hours=1), follow_up=True),
+        "named_time": Kind(timedelta(hours=1), follow_up=True),
+        "nothing": Kind(None, follow_up=False),
+    }
+    schema = Decision.model_json_schema()
+    assert list(schema["properties"]) == ["reason", "next"]  # the reason is written first
+    options = schema["$defs"]["Wait"]["properties"]["kind"]["anyOf"]
+    assert {"const": "fixing", "reply_after": "20s"}.items() <= options[1].items()
+    assert duration("1h30m") == timedelta(minutes=90)
+    with pytest.raises(ValueError, match="not a reply_after"):
+        duration("2 minutes")
+
+    class Bare(BaseModel):
+        action: Literal["wait"]
+        kind: Literal["soon"]
+
+    class NoTimes(BaseModel):
+        reason: str
+        next: Send | Bare = Field(discriminator="action")
+
+    with pytest.raises(ValueError, match="'soon' needs one of reply_after, follow_up_after"):
+        kinds(NoTimes)
+
+    class Mine(BaseModel):
+        action: Literal["wait"]
+        kind: Annotated[
+            Literal["soon"], Field(description="soon", json_schema_extra={"reply_after": "5m"})
+        ]
+
+    class MyDecision(BaseModel):
+        reason: str
+        next: Send | Mine = Field(discriminator="action")
+
+    assert kinds(MyDecision) == {"soon": Kind(timedelta(minutes=5), follow_up=False)}
+
+
+async def test_the_model_reads_the_lines_whose_they_are_and_the_time():
+    now = datetime(2026, 12, 2, 18, 30, tzinfo=ZoneInfo("Europe/Istanbul"))
+    m = Moment((Line("person", "court 5?", 0.0), Line("agent", "Shall I book it?", 4.0)),
+               "whatsapp", now)  # fmt: skip
+    text = describe(m)
+    assert "Now: Wednesday 2026-12-02 18:30 +0300" in text
+    assert "- (+4.0s) agent: 'Shall I book it?'" in text
+    assert m.last_from == "agent"

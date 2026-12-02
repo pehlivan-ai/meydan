@@ -8,7 +8,7 @@ model calls they made still cost money.
 
 | Table | One row per | Holds |
 |---|---|---|
-| `meydan_turns` | turn (one attempt to answer a burst) | conversation, actor, channel, started/finished, status (`replied`, `failed`, `gave_up`), error, messages in/out, model calls, last model, tokens, cost |
+| `meydan_turns` | turn (one attempt to answer a burst) | conversation, actor, channel, started/finished, status (`replied`, `failed`, `gave_up`, `superseded`), error, messages in/out, model calls, last model, tokens, cost |
 | `meydan_usage` | model call within a turn | provider, model, tokens (input, output, cache, reasoning), cost and where the cost came from |
 
 The reply's outbox rows carry the turn's id (`turn_id`), and the inbox carries the presence

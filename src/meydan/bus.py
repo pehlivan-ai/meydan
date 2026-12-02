@@ -36,13 +36,15 @@ import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, Engine, case, func, literal, select, text, update
 from sqlalchemy.dialects.postgresql import UUID, insert
 
 from meydan.ids import uuid7
-from meydan.runtime.tables import RuntimeTables
+
+if TYPE_CHECKING:  # only a type here: importing it would run meydan.runtime, which imports this
+    from meydan.runtime.tables import RuntimeTables
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +102,7 @@ def backoff(attempt: int) -> float:
 
 def emit(
     conn: Connection,
-    tables: RuntimeTables,
+    tables: "RuntimeTables",
     kind: str,
     *,
     key: str | None = None,
@@ -144,13 +146,13 @@ def emit(
     return event_id
 
 
-def unsubscribe(conn: Connection, tables: RuntimeTables, name: str) -> bool:
+def unsubscribe(conn: Connection, tables: "RuntimeTables", name: str) -> bool:
     """Remove a subscription and its deliveries (a subscriber the app no longer runs)."""
     s = tables.event_subscriptions
     return bool(conn.execute(s.delete().where(s.c.name == name)).rowcount)
 
 
-def retry(conn: Connection, tables: RuntimeTables, delivery_id: uuid.UUID) -> bool:
+def retry(conn: Connection, tables: "RuntimeTables", delivery_id: uuid.UUID) -> bool:
     """Put a dead delivery back in line, its attempts reset (after fixing what killed it)."""
     d = tables.event_deliveries
     return bool(
@@ -175,7 +177,7 @@ class Bus:
     def __init__(
         self,
         engine: Engine,
-        tables: RuntimeTables,
+        tables: "RuntimeTables",
         subscribers: Sequence[Subscriber],
         *,
         poll_s: float = 0.5,

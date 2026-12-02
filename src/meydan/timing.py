@@ -1,0 +1,457 @@
+"""Timing: after each message, send now or wait, until when, and why (extras `runtime`; the
+model decider needs `agent`).
+
+    from meydan.timing import Timing, model_decider
+
+    Runtime(engine, tables, channel, handler, timing=Timing(model_decider(model)))
+
+The same decision runs when the person writes and when the agent has written:
+
+- They wrote: `send` answers now. `wait` of a kind with `reply_after` (they are still writing)
+  holds their message until then and the turn answers it then (`meydan.runtime.hold`); a kind
+  with `follow_up_after` (the next step is theirs) answers now and looks again then, or at the
+  time they named (`meydan.runtime.follow_up`). A new message from them decides again. A kind
+  with no time (`nothing`) opens no turn.
+- The agent wrote (`turn.replied`): a kind with a time sets a follow-up, unless one is set
+  already (their message chose it): if they don't write by then, the agent looks again on its
+  own, `Turn.why` saying why. At most `follow_ups` in a row without an answer.
+
+The decision is the app's Pydantic model (`Decision` by default): `reason` first, then `next`,
+a `Send` or a `Wait` whose `kind` options each carry a description and either `reply_after` or
+`follow_up_after` ("30s", "2m", "1h"; None: no time). A decider that fails or is late falls back:
+they wrote, answer now; the agent wrote, no follow-up. A channel whose messages are whole
+(`meydan.rules`, `in_pieces=False`) answers each message at once. docs/timing.md.
+"""
+
+import asyncio
+import logging
+import re
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args, get_origin
+from zoneinfo import ZoneInfo
+
+from pydantic import BaseModel, Field
+from pydantic.fields import FieldInfo
+from sqlalchemy import Engine, func, select
+
+from meydan.bus import DomainEvent, PermanentError, Subscriber
+from meydan.rules import DEFAULT, Rules
+from meydan.runtime.follow_up import drop, follow_up
+from meydan.runtime.hold import hold
+from meydan.runtime.ingest import INGESTED
+from meydan.runtime.tables import RuntimeTables
+from meydan.runtime.worker import REPLIED
+
+if TYPE_CHECKING:
+    from meydan.clock import Clock
+    from meydan.runtime.core import Runtime
+
+log = logging.getLogger("meydan.timing")
+
+
+# The default decision. An app writes its own `Wait` (its kinds, their descriptions and times)
+# and its own `Decision` with `next: Send | Wait`.
+class Send(BaseModel):
+    """They finished a whole thought (a question, a request, an answer): answer now."""
+
+    action: Literal["send"]
+
+
+class Wait(BaseModel):
+    """More is coming (reply after), the next step is theirs (answer, then follow up after), or
+    nothing needs an answer: wait."""
+
+    action: Literal["wait"]
+    kind: (
+        Annotated[Literal["opening"], Field(
+            description="they have not said what they want yet: only a greeting, a link or "
+            "picture without a question, or who sent them",
+            json_schema_extra={"reply_after": "30s"})]
+        | Annotated[Literal["fixing"], Field(
+            description="the newest message has a typo or a cut word: a fix may follow",
+            json_schema_extra={"reply_after": "20s"})]
+        | Annotated[Literal["in_pieces"], Field(
+            description="mid-sentence, one thought sent as short pieces, or they said more "
+            "is coming",
+            json_schema_extra={"reply_after": "2m"})]
+        | Annotated[Literal["their_move"], Field(
+            description="the next step is theirs: we asked or offered something, or they will "
+            "check, decide or ask someone; answer now, look again if nothing comes",
+            json_schema_extra={"follow_up_after": "1h"})]
+        | Annotated[Literal["named_time"], Field(
+            description="they said when they will come back: answer now, look again then; give "
+            "that time as until",
+            json_schema_extra={"follow_up_after": "1h"})]
+        | Annotated[Literal["nothing"], Field(
+            description="nothing to answer or follow up: a thanks, a reaction, a goodbye, or "
+            "the conversation is done",
+            json_schema_extra={"reply_after": None})]
+    )  # fmt: skip
+    until: datetime | None = Field(
+        None, description="for named_time: the time they named, with its offset"
+    )
+
+
+class Decision(BaseModel):
+    """What to do after the newest message."""
+
+    reason: str = Field(description="a few words on why, written first")
+    next: Send | Wait = Field(discriminator="action")
+
+
+@dataclass(frozen=True)
+class Line:
+    who: Literal["person", "agent"]
+    text: str
+    gap_s: float  # seconds since the line before it (0 for the first)
+
+
+@dataclass(frozen=True)
+class Moment:
+    """The conversation's last lines, in order (the last is the newest), whose they are, and the
+    time now where the app is (to place a time they name)."""
+
+    lines: tuple[Line, ...]
+    channel: str
+    now: datetime
+    ahead: timedelta = timedelta(0)  # how far the app's clock is ahead of the database's
+
+    @property
+    def last_from(self) -> str:
+        return self.lines[-1].who if self.lines else "person"
+
+
+Decide = Callable[[Moment, type[BaseModel]], Awaitable[BaseModel]]
+_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
+
+
+def duration(text: str | None) -> timedelta | None:
+    """'30s', '2m', '1h30m' as a time; None stays None (no time)."""
+    if text is None:
+        return None
+    parts = re.findall(r"(\d+(?:\.\d+)?)([smhd])", text)
+    if not parts or "".join(n + u for n, u in parts) != text.replace(" ", ""):
+        raise ValueError(f"not a reply_after: {text!r} (write e.g. '30s', '2m', '1h')")
+    return timedelta(**{_UNITS[u]: float(n) for n, u in parts})
+
+
+def _options(annotation: Any) -> list[tuple[str, FieldInfo | None]]:
+    """Each value a Literal allows, with the Field it was annotated with (or None)."""
+    if get_origin(annotation) is Annotated:
+        inner, *meta = get_args(annotation)
+        info = next((m for m in meta if isinstance(m, FieldInfo)), None)
+        return [(v, info or i) for v, i in _options(inner)]
+    if get_origin(annotation) is Literal:
+        return [(str(v), None) for v in get_args(annotation)]
+    return [o for a in get_args(annotation) for o in _options(a)]
+
+
+@dataclass(frozen=True)
+class Kind:
+    """A wait kind's time: `reply_after` holds their message until then (they are still writing);
+    `follow_up_after` answers now and looks again then (the next step is theirs). None: no time."""
+
+    after: timedelta | None
+    follow_up: bool
+
+
+KEYS = ("reply_after", "follow_up_after")
+
+
+def kinds(decision: type[BaseModel]) -> dict[str, Kind]:
+    """Each wait kind of a decision model with its time; checks the model's shape."""
+    nxt = decision.model_fields.get("next")
+    if nxt is None or "reason" not in decision.model_fields:
+        raise ValueError(f"{decision.__name__} needs `reason` and `next: Send | Wait`")
+    actions = {}
+    for model in get_args(nxt.annotation) or (nxt.annotation,):
+        for name, _ in _options(model.model_fields["action"].annotation):
+            actions[name] = model
+    if set(actions) != {"send", "wait"}:
+        raise ValueError(f"next must be a Send or a Wait, got {sorted(actions)}")
+    field = actions["wait"].model_fields["kind"]  # one option: its Field is the field's own
+    found: dict[str, Kind] = {}
+    for kind, info in _options(field.annotation):
+        extra = getattr(info or field, "json_schema_extra", None)
+        keys = [k for k in KEYS if isinstance(extra, dict) and k in extra]
+        if len(keys) != 1:
+            raise ValueError(
+                f"wait kind {kind!r} needs one of reply_after, follow_up_after (json_schema_extra)"
+            )
+        found[kind] = Kind(duration(extra[keys[0]]), keys[0] == "follow_up_after")  # type: ignore[index]
+    return found
+
+
+class Timing:
+    def __init__(
+        self,
+        decide: Decide,
+        decision: type[BaseModel] = Decision,
+        *,
+        timeout_s: float = 10.0,
+        tz: str = "UTC",
+        most: timedelta = timedelta(hours=24),
+        follow_ups: int = 1,
+        lines: int = 10,
+        clock: "Clock | None" = None,
+    ):
+        self.kinds = kinds(decision)
+        self.decide, self.decision = decide, decision
+        # The app's clock (the time the model is told, and places a time they name in); waits are
+        # kept on the database's. They differ only where the app's is moved (meydan.dev).
+        self.clock = clock
+        zone = clock.zone if clock is not None else tz
+        self.timeout_s, self.tz, self.most = timeout_s, ZoneInfo(zone), most
+        self.follow_ups, self.lines = follow_ups, lines
+        self.engine: Engine | None = None
+        self.t: RuntimeTables | None = None
+        self.rules: Rules = DEFAULT
+
+    @property
+    def hold_new_s(self) -> float:
+        """Each new message is held this long while the decision is made (longer than it may
+        take): no turn starts before it."""
+        return self.timeout_s + 3.0
+
+    def bind(self, runtime: "Runtime") -> list[Subscriber]:
+        """Called by `Runtime(timing=...)`: its database, and the subscribers it runs."""
+        self.engine, self.t, self.rules = runtime.engine, runtime.t, runtime.rules
+        channel = runtime.serves
+        return [
+            Subscriber(f"meydan.timing.wrote:{channel or 'any'}", (INGESTED,), self.they_wrote,
+                       channel=channel, lease_s=60),
+            Subscriber(f"meydan.timing.replied:{channel or 'any'}", (REPLIED,), self.we_wrote,
+                       channel=channel, lease_s=60),
+        ]  # fmt: skip
+
+    # They wrote: hold their message until it is time to answer.
+    async def they_wrote(self, event: DomainEvent) -> None:
+        if event.subject_id is None:
+            raise PermanentError("no message")
+        found = await asyncio.to_thread(self._message, event.subject_id)
+        if found is None:
+            return  # answered already
+        conversation_id, channel, received_at = found
+        if self.rules.of(channel).in_pieces is False:
+            await asyncio.to_thread(self._hold, event.subject_id, 0, "whole", True)
+            return
+        moment = await asyncio.to_thread(self.moment, conversation_id, channel)
+        decided = await self._decide(moment)
+        if decided is None or decided.next.action == "send":
+            why = decided.reason if decided else "answered now (no decision)"
+            await asyncio.to_thread(self._hold, event.subject_id, 0, f"send: {why}", True)
+            return
+        kind = decided.next.kind
+        at = self._at(decided.next, received_at, moment)
+        if at is None:
+            said = f"{kind}: {decided.reason}"
+            await asyncio.to_thread(self._hold, event.subject_id, 0, said, False)
+            return
+        if self.kinds[kind].follow_up:  # the next step is theirs: answer now, look again then
+            why = f"follow up ({kind}): {decided.reason}"
+            await asyncio.to_thread(
+                self._answer_then_follow_up, event.subject_id, conversation_id, at, kind, why
+            )
+            return
+        said = f"{kind}, until {at.astimezone(self.tz):%H:%M:%S}: {decided.reason}"
+        seconds = (at - received_at).total_seconds()
+        await asyncio.to_thread(self._hold, event.subject_id, seconds, said, True)
+
+    # The agent wrote: follow up later, if their answer doesn't come.
+    async def we_wrote(self, event: DomainEvent) -> None:
+        conversation_id = event.subject_id
+        if conversation_id is None:
+            raise PermanentError("no conversation")
+        state = await asyncio.to_thread(self._after_reply, conversation_id)
+        if state is None:
+            return  # they wrote meanwhile (their message decides), or follow-ups used up
+        channel, now = state
+        moment = await asyncio.to_thread(self.moment, conversation_id, channel)
+        decided = await self._decide(moment)
+        if decided is None or decided.next.action == "send":
+            return
+        at = self._at(decided.next, now, moment)
+        with self._engine().begin() as conn:
+            if at is None:
+                drop(conn, self._t(), conversation_id)
+            else:
+                why = f"follow up ({decided.next.kind}): {decided.reason}"
+                follow_up(conn, self._t(), conversation_id, at, why)
+
+    def _at(self, wait: BaseModel, base: datetime, moment: Moment) -> datetime | None:
+        """When to answer or look again, on the database's clock: the time they named, or the
+        kind's; None: no time."""
+        after = self.kinds[wait.kind].after
+        if after is None:
+            return None
+        until = getattr(wait, "until", None)
+        if until is not None:
+            if until.tzinfo is None:
+                until = until.replace(tzinfo=self.tz)  # without an offset: the app's local time
+            until -= moment.ahead  # named on the app's clock
+        at = until or base + after
+        return min(max(at, base), base + self.most)
+
+    async def _decide(self, moment: Moment) -> Any:
+        try:
+            decided = await asyncio.wait_for(self.decide(moment, self.decision), self.timeout_s)
+            if decided.next.action == "wait" and decided.next.kind not in self.kinds:
+                raise ValueError(f"unknown wait kind {decided.next.kind!r}")
+            return decided
+        except Exception as e:  # noqa: BLE001 (fail loudly in the log, answer gracefully)
+            log.warning("timing: the decider failed (%r): falling back", e)
+            return None
+
+    def _engine(self) -> Engine:
+        if self.engine is None:
+            raise RuntimeError("Timing is not bound: pass it as Runtime(timing=...)")
+        return self.engine
+
+    def _t(self) -> RuntimeTables:
+        if self.t is None:
+            raise RuntimeError("Timing is not bound: pass it as Runtime(timing=...)")
+        return self.t
+
+    def _answer_then_follow_up(
+        self, inbox_id: uuid.UUID, conversation_id: uuid.UUID, at: datetime, kind: str, why: str
+    ) -> None:
+        with self._engine().begin() as conn:
+            if hold(conn, self._t(), inbox_id, 0, f"send ({kind}): {why}"):
+                follow_up(conn, self._t(), conversation_id, at, why)
+
+    def _hold(self, inbox_id: uuid.UUID, seconds: float, reason: str, answer: bool) -> None:
+        with self._engine().begin() as conn:
+            hold(conn, self._t(), inbox_id, seconds, reason, answer=answer)
+
+    def _message(self, inbox_id: uuid.UUID) -> tuple[uuid.UUID, str, datetime] | None:
+        i = self._t().inbox
+        with self._engine().connect() as conn:
+            r = conn.execute(
+                select(i.c.conversation_id, i.c.channel, i.c.received_at, i.c.processed_at).where(
+                    i.c.id == inbox_id
+                )
+            ).first()
+        if r is None or r.processed_at is not None:
+            return None
+        return r.conversation_id, r.channel, r.received_at
+
+    def _after_reply(self, conversation_id: uuid.UUID) -> tuple[str, datetime] | None:
+        """(channel, now) when a follow-up may be set: nothing from them waits, none is set (their
+        message chose one), and fewer than `follow_ups` ran since their last message."""
+        t = self._t()
+        i, tu, cv = t.inbox, t.turns, t.conversations
+        with self._engine().connect() as conn:
+            channel, now, pending = conn.execute(
+                select(cv.c.channel, func.clock_timestamp(), cv.c.follow_up_at).where(
+                    cv.c.id == conversation_id
+                )
+            ).one()
+            waiting = conn.scalar(
+                select(func.count()).where(
+                    i.c.conversation_id == conversation_id, i.c.processed_at.is_(None)
+                )
+            )
+            theirs = conn.scalar(
+                select(func.max(i.c.received_at)).where(i.c.conversation_id == conversation_id)
+            )
+            ran = conn.scalar(
+                select(func.count()).where(
+                    tu.c.conversation_id == conversation_id,
+                    tu.c.status == "replied",
+                    tu.c.messages_in == 0,
+                    *([tu.c.started_at > theirs] if theirs is not None else []),
+                )
+            )
+        if waiting or pending is not None or ran >= self.follow_ups:
+            return None
+        return channel, now
+
+    def moment(self, conversation_id: uuid.UUID, channel: str) -> Moment:
+        t = self._t()
+        i, o = t.inbox, t.outbox
+        with self._engine().connect() as conn:
+            now = conn.scalar(select(func.clock_timestamp()))
+            theirs = conn.execute(
+                # received_at: the database's clock, as our lines' (a phone's clock may be off)
+                select(i.c.kind, i.c.text, i.c.received_at.label("at"))
+                .where(i.c.conversation_id == conversation_id)
+                .order_by(i.c.received_at.desc())
+                .limit(self.lines)
+            ).all()
+            ours = conn.execute(
+                select(o.c.message["text"].astext.label("text"), o.c.created_at.label("at"))
+                .where(
+                    o.c.conversation_id == conversation_id,
+                    o.c.status.not_in(("failed", "dead", "cancelled", "superseded")),
+                )
+                .order_by(o.c.created_at.desc())
+                .limit(self.lines)
+            ).all()
+        rows = [("person", r.text if r.kind == "text" else f"[{r.kind}] {r.text or ''}".strip(),
+                 r.at) for r in theirs]  # fmt: skip
+        rows += [("agent", r.text or "", r.at) for r in ours]
+        rows = sorted(rows, key=lambda r: r[2])[-self.lines :]
+        lines, before = [], None
+        for who, text, at in rows:
+            gap = (at - before).total_seconds() if before else 0.0
+            lines.append(Line(who, text, round(gap, 1)))
+            before = at
+        app_now = self.clock.now() if self.clock is not None else now
+        ahead = app_now - now if abs(app_now - now) > timedelta(seconds=5) else timedelta(0)
+        return Moment(tuple(lines), channel, (now + ahead).astimezone(self.tz), ahead)
+
+
+INSTRUCTIONS = """You decide when an assistant in a chat should write, so that it answers a
+person's whole thought once instead of interrupting, and follows up only when it helps. People
+often send one thought as several short messages, make typos and fix them, step away to check or
+ask someone, or send a thanks that needs no reply.
+
+You get the conversation's last lines in order (the last is the newest), the seconds between
+them, and the time now. If the newest line is the person's: send, or wait and for what. If the
+newest line is the assistant's: wait for their answer, and whether to look again if it doesn't
+come (a kind with a time) or not (nothing); never send. Each wait kind holds the assistant back
+until a time after which waiting longer is pointless; any new message asks you again.
+Interrupting a thought costs more than answering a little late; a needless follow-up costs more
+than none. Write your reason first."""
+
+
+def describe(moment: Moment) -> str:
+    lines = [f"Now: {moment.now:%A %Y-%m-%d %H:%M %z}", "Conversation:"]
+    for line in moment.lines:
+        lines.append(f"- (+{line.gap_s}s) {line.who}: {line.text!r}")
+    return "\n".join(lines)
+
+
+def model_decider(model: Any, instructions: str = INSTRUCTIONS) -> Decide:
+    """A decider that asks one model (a Pydantic AI model; the app picks which). The kinds'
+    descriptions and times reach the model through the decision's schema."""
+    from pydantic_ai import Agent  # noqa: PLC0415
+
+    agents: dict[type[BaseModel], Any] = {}
+
+    async def decide(moment: Moment, decision: type[BaseModel]) -> BaseModel:
+        if decision not in agents:
+            agents[decision] = Agent(model, output_type=decision, instructions=instructions)
+        return (await agents[decision].run(describe(moment))).output
+
+    return decide
+
+
+__all__ = [
+    "INSTRUCTIONS",
+    "Decide",
+    "Decision",
+    "Line",
+    "Moment",
+    "Send",
+    "Timing",
+    "Wait",
+    "describe",
+    "duration",
+    "model_decider",
+    "Kind",
+    "kinds",
+]

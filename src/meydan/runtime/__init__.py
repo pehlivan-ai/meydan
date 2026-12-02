@@ -19,6 +19,8 @@ from meydan.runtime.core import (
     replied_to,
     transcript,
 )
+from meydan.runtime.follow_up import follow_up
+from meydan.runtime.hold import hold
 from meydan.runtime.identity import Routed
 from meydan.runtime.presence import Presence
 from meydan.runtime.routing import Resolve, route_by
@@ -40,6 +42,8 @@ __all__ = [
     "Said",
     "Turn",
     "define_tables",
+    "follow_up",
+    "hold",
     "replied_to",
     "route_by",
     "transcript",

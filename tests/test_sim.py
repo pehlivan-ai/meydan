@@ -111,6 +111,10 @@ def test_a_sandbox_name_cannot_be_anything():
         Sandbox(URL, name='padelon"; drop database x; --')
     with pytest.raises(SandboxError):
         Sandbox(URL, name="prod")
+    with pytest.raises(SandboxError):
+        Sandbox(URL, purpose="prod")
+    assert Sandbox(URL).name.startswith("sim_")  # named for what it is for
+    assert Sandbox(URL, purpose="dev").name.startswith("dev_")
 
 
 def test_the_sim_role_reads_what_the_plan_allows_and_the_database_refuses_the_rest(source):
@@ -244,3 +248,21 @@ def test_a_role_synced_on_deploy_signs_in_only_while_open(source):
         with engine.begin() as c:
             c.execute(text(f"DROP OWNED BY {role}"))
             c.execute(text(f"DROP ROLE {role}"))
+
+
+def test_catch_up_brings_an_older_schema_to_this_meydan_in_a_sandbox_only(source):
+    from meydan.runtime import define_tables
+    from meydan.sim import catch_up
+
+    with Sandbox(URL) as box:
+        md = MetaData()
+        tables = define_tables(md)
+        md.create_all(box.engine)
+        with box.engine.begin() as c:  # as an app's migrations for an older meydan left it
+            c.execute(text("ALTER TABLE meydan_inbox DROP COLUMN reply_after"))
+            c.execute(text("ALTER TABLE meydan_inbox DROP COLUMN hold_reason"))
+        changed = catch_up(box.engine, [tables.inbox, tables.turns])
+        assert changed == ["meydan_inbox.reply_after", "meydan_inbox.hold_reason"]
+        assert catch_up(box.engine, [tables.inbox, tables.turns]) == []  # nothing left to do
+    with pytest.raises(SandboxError):  # never a database that is not a sandbox
+        catch_up(create_engine(URL), [tables.inbox])

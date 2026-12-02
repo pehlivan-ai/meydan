@@ -49,7 +49,7 @@ def transcript(
     ).all()
     outs = conn.execute(
         select(o.c.created_at, o.c.id, o.c.recipient_identity_id, o.c.message, o.c.turn_id)
-        .where(o.c.conversation_id == conversation_id, o.c.status != "dead")
+        .where(o.c.conversation_id == conversation_id, o.c.status.not_in(("dead", "superseded")))
         .order_by(o.c.created_at.desc(), o.c.id.desc())
         .limit(limit)
     ).all()

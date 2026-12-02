@@ -4,12 +4,14 @@ receipts (and who they name), template updates; and what an answer points at."""
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 
 from sqlalchemy import Connection, case, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from meydan.channels.base import REACTION, Inbound, StatusUpdate, TemplateUpdate
 from meydan.runtime import identity, ingest, templates
+from meydan.runtime.follow_up import drop as drop_follow_up
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import _STATUS_RANK, Intercepted, _clock, _Part  # noqa: F401 (Intercepted: re-export)
 
@@ -73,6 +75,15 @@ class Receiver(_Part):
                 evidence={"message_id": m.message_id},
             )
             row = {
+                # A starting hold, until whatever decides it does (meydan.runtime.hold).
+                **(
+                    {
+                        "reply_after": _clock() + timedelta(seconds=self.cfg.hold_new_s),
+                        "hold_reason": "new",
+                    }
+                    if self.cfg.hold_new_s is not None
+                    else {}
+                ),
                 "channel": m.channel,
                 "message_id": m.message_id,
                 "conversation_id": routed.conversation_id,
@@ -95,6 +106,7 @@ class Receiver(_Part):
             inserted = conn.execute(stmt).all()  # rowcount is unreliable with ON CONFLICT
             new += len(inserted)
             if inserted:
+                drop_follow_up(conn, self.t, routed.conversation_id)  # they wrote first
                 for observe in self.on_receive:
                     observe(conn, m, routed)
                 if not self._intercept(conn, m, routed, inserted[0][0]):
