@@ -3,16 +3,21 @@
     app.include_router(observe_routes(auth, Visibility.trusted("ops")), prefix="/observe")
 
 Every endpoint needs a signed-in principal; scopes are enforced by the read models themselves
-(403), and a conversation you may not see is a 404, like one that doesn't exist.
+(403), and a conversation you may not see is a 404, like one that doesn't exist. `/stream` is
+the same models' changes, live (meydan.conversations): ids and statuses, filtered per reader.
 """
 
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.concurrency import run_in_threadpool
+from fastapi.sse import EventSourceResponse
 
 from meydan.auth.core import Principal
 from meydan.auth.web import Auth
+from meydan.conversations import PREFIX, hears
+from meydan.live import web as live_web
 from meydan.observe import query
 from meydan.observe.query import (
     NEED_TO_KNOW,
@@ -47,6 +52,21 @@ def routes(auth: Auth, visibility: Visibility = NEED_TO_KNOW, media_store=None) 
     ) -> Overview:
         """Turns, cost, latency and delivery health over the last hours."""
         return read(query.overview, person, hours)
+
+    @router.get("/stream", response_class=EventSourceResponse)
+    async def stream(person: signed_in):
+        """Every change of a conversation this reader may see, as it happens (meydan.conversations:
+        `ready`, then `conversation.*` events with ids and statuses, `reset` to read again)."""
+        sees_all = visibility.sees(person, "all_conversations")
+
+        def mine() -> set[str]:
+            with auth.engine.connect() as conn:
+                return {str(c) for c in query.own_conversations(conn, auth.t, person.actor_id)}
+
+        own = set() if sees_all else await run_in_threadpool(mine)
+        allow = hears(sees_all, visibility.sees(person, "agent_details"), own)
+        async for e in live_web.events(auth.engine, PREFIX, allow=allow):
+            yield e
 
     @router.get("/conversations")
     def conversations(

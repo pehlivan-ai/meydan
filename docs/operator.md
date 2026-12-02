@@ -15,11 +15,12 @@ app.include_router(operator_routes(auth, runtime, labels=my_labels), prefix="/op
 |---|---|
 | `GET /operator/conversations` | observe's list, plus this reader's `unread`, any `taken_over`/`taken_by`/`taken_until`, and the app's `labels` |
 | `GET /operator/conversations/{id}` | one conversation's row (who, unread, takeover) |
+| `GET /operator/conversations/{id}/desk` | the compose box: `may_write`, `window_open` and `window_until` (the channel's reply window), the takeover (`taken_by`, `taken_by_name`, `until`), and `staff` (who on the team wrote here: names). Since v0.72.0 |
 | `GET /operator/summary` | counts only (`taken_over`), nothing read or audited |
 | `POST /operator/conversations/{id}/read` | this reader has seen everything so far; the person writing sees "seen" for what was unread (`conversation.read`, the only "seen" during a takeover) |
 | `POST /operator/conversations/{id}/takeover {minutes?}` | take it over: the agent does not answer until it ends or is handed back |
 | `POST /operator/conversations/{id}/handback` | hand it back to the agent |
-| `POST /operator/conversations/{id}/messages {text, name?}` | write as yourself (`author="staff"`); takes it over for 30 minutes |
+| `POST /operator/conversations/{id}/messages {text, name?}` | write as yourself (`author="staff"`); takes it over for 30 minutes; audited (`operator:send`, since v0.72.0) |
 
 Reads need `ops` and `conversations:read:all`; writes also `operator:write`.
 
@@ -38,3 +39,6 @@ in it (`staff_actor`: scheme `staff`, their id there), so every reader sees who 
 
 **Labels.** What the app knows about the people (a role, a registered name) is its own:
 `labels(actor_ids) -> {actor_id: {...}}`, shown as given. meydan has no word for them.
+
+Live: every change here (a takeover, a handback, a read mark, a message, its ticks) is a
+`conversation.*` event; see [conversations](conversations.md).

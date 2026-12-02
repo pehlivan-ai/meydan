@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import Connection, func, insert, literal, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from meydan import conversations
 from meydan.channels.base import Choice, Outbound, SendError
 from meydan.runtime import templates
 from meydan.runtime.types import _clock, _Part
@@ -41,15 +42,16 @@ def queue_fallback(conn: Connection, t: Any, row: dict[str, Any]) -> bool:
     if not fallback:
         return False
     o = t.outbox
-    conn.execute(
+    queued = conn.execute(
         insert(o).values(
             channel=row["channel"], conversation_id=row["conversation_id"],
             recipient_identity_id=row["recipient_identity_id"], from_number=row["from_number"],
             to=row["to"], turn_id=row["turn_id"], seq=row["seq"], message=fallback,
             ref=fallback.get("ref"), author=row["author"], author_actor_id=row["author_actor_id"],
             created_at=_clock(), next_attempt_at=_clock(),
-        )
-    )  # fmt: skip
+        ).returning(o.c.id, o.c.conversation_id, o.c.status, o.c.author, o.c.turn_id)
+    ).one()  # fmt: skip
+    conversations.out_line(conn, t, queued)
     forget_fallback(conn, t, o.c.id == row["id"])
     return True
 
@@ -116,8 +118,13 @@ class Outbox(_Part):
                     "next_attempt_at": (start_at + offset) if start_at else _clock() + offset,
                 }
             )
+        o = self.t.outbox
         for row in rows:  # one statement per row: `next_attempt_at` may be a SQL expression
-            conn.execute(insert(self.t.outbox).values(row))
+            queued = conn.execute(
+                insert(o).values(row)
+                .returning(o.c.id, o.c.conversation_id, o.c.status, o.c.author, o.c.turn_id)
+            ).one()  # fmt: skip
+            conversations.out_line(conn, self.t, queued)
         return turn_id
 
     def _lock_next(self, conn: Connection) -> dict[str, Any] | None:
@@ -165,9 +172,13 @@ class Outbox(_Part):
             if "message" in values:
                 values["message"] = {k: v for k, v in values["message"].items() if k != "fallback"}
 
-    def _save_attempt(self, conn: Connection, row_id: Any, values: dict[str, Any]) -> None:
+    def _save_attempt(self, conn: Connection, row: dict[str, Any], values: dict[str, Any]) -> None:
         o = self.t.outbox
-        conn.execute(update(o).where(o.c.id == row_id).values(**values))
+        conn.execute(update(o).where(o.c.id == row["id"]).values(**values))
+        status = values.get("status")
+        if status not in (None, row["status"]):  # sent, dead, held: a new tick
+            tick = {"message": f"out:{row['id']}", "status": status}
+            conversations.changed(conn, self.t, row["conversation_id"], conversations.STATUS, tick)
         conn.commit()
 
     async def send_once(self) -> int:
@@ -189,7 +200,7 @@ class Outbox(_Part):
                     if row.get("_instead"):  # what went is the free-form one, its template behind
                         values.setdefault("message", row["message"])
                 await asyncio.to_thread(self._settle, conn, row, values)
-                await asyncio.to_thread(self._save_attempt, conn, row["id"], values)
+                await asyncio.to_thread(self._save_attempt, conn, row, values)
             finally:
                 await asyncio.to_thread(conn.close)
         return attempted

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import Connection, Engine, func, insert, select, update
 
+from meydan import conversations
 from meydan.channels.base import Address, Inbound, Outbound
 from meydan.runtime.identity import Routed, owner, plan_contact
 from meydan.runtime.inbound import replied_to
@@ -189,12 +190,14 @@ def _close(
         return None
     # Its asking message, if it hasn't gone yet (waiting to send, or held for a template in
     # review), is no longer worth sending: nobody can answer it any more.
-    conn.execute(
+    cancelled = conn.execute(
         update(o)
         .where(o.c.ref == f"{PREFIX}:{expectation_id}", o.c.status.in_(("pending", "held")))
         .values(status="cancelled", last_error=f"its expectation closed ({state})",
                 updated_at=_now())
-    )  # fmt: skip
+        .returning(o.c.id, o.c.conversation_id, o.c.status)
+    ).all()  # fmt: skip
+    conversations.statuses(conn, t, cancelled)
     return Expectation.of(row)
 
 

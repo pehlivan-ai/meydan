@@ -206,6 +206,9 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         # (meydan.runtime.follow_up); why, for that turn (`Turn.why`).
         Column("follow_up_at", DateTime(timezone=True)),
         Column("follow_up_why", Text),
+        # Raised with every change a watcher sees (meydan.conversations.changed): a snapshot
+        # carries it, each live event its new value, so a watcher keeps only what is newer.
+        Column("version", BigInteger, nullable=False, server_default="0"),
         CheckConstraint(_in("kind", CONVERSATION_KINDS), name="kind"),
     )
     Index(

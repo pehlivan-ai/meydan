@@ -140,6 +140,9 @@ def overview(
 class ConversationRow(BaseModel):
     id: uuid.UUID
     channel: str
+    # The conversation's version when read (meydan.conversations): live events newer than it
+    # are what changed since. Read first, so it is never newer than what the row shows.
+    version: int = 0
     actor_id: uuid.UUID | None
     name: str | None
     address: str | None  # in full, masked or None, per visibility
@@ -188,6 +191,11 @@ def _own_conversations(t: RuntimeTables, actor_id: uuid.UUID):
     )
 
 
+def own_conversations(conn: Connection, t: RuntimeTables, actor_id: uuid.UUID) -> set[uuid.UUID]:
+    """The conversations a person takes part in (through an address they hold now)."""
+    return set(conn.scalars(_own_conversations(t, actor_id)))
+
+
 def conversations(
     conn: Connection,
     t: RuntimeTables,
@@ -209,6 +217,7 @@ def conversations(
         select(
             cv.c.id,
             cv.c.channel,
+            cv.c.version,
             peer.c.actor_id,
             peer.c.name,
             peer.c.address,
@@ -232,6 +241,7 @@ def conversations(
         ConversationRow(
             id=r.id,
             channel=r.channel,
+            version=r.version,
             actor_id=r.actor_id,
             name=r.name,
             address=_shown(who, visibility.addresses, r.address),
@@ -540,6 +550,7 @@ class TurnView(BaseModel):
 class ConversationDetail(BaseModel):
     id: uuid.UUID
     channel: str
+    version: int = 0  # read before the lines: apply live events newer than it
     lines: list[Line]
     turns: list[TurnView]  # empty when agent details are not visible
     text_redacted: bool
@@ -560,7 +571,11 @@ def conversation(
     own = bool(conn.scalar(select(func.count()).where(mine.c.conversation_id == conversation_id)))
     if not own and not visibility.sees(who, "all_conversations"):
         return None  # not found, as far as they can tell
-    head = conn.execute(select(cv.c.id, cv.c.channel).where(cv.c.id == conversation_id)).first()
+    # The version first: whatever commits after this read is newer than it, so a live event
+    # for it is applied even if the lines below already show it (applying it again is harmless).
+    head = conn.execute(
+        select(cv.c.id, cv.c.channel, cv.c.version).where(cv.c.id == conversation_id)
+    ).first()
     if head is None:
         return None
     show_text = own or visibility.sees(who, "message_text")
@@ -656,6 +671,7 @@ def conversation(
     return ConversationDetail(
         id=head.id,
         channel=head.channel,
+        version=head.version,
         lines=lines[-limit:],
         turns=[
             TurnView(

@@ -30,6 +30,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import Connection, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
+from meydan import conversations
 from meydan.channels.base import Address, Outbound
 from meydan.runtime import identity
 from meydan.runtime.tables import RuntimeTables
@@ -52,6 +53,90 @@ class Takeover:
     taken_by: str
     until: datetime | None  # None: until handed back
     at: datetime
+
+
+@dataclass(frozen=True)
+class Window:
+    """Whether free-form text may go now: the channel's reply window from their last message."""
+
+    open: bool
+    until: datetime | None  # free text allowed until then; None: the channel has no window
+    channel: str
+
+
+@dataclass(frozen=True)
+class Desk:
+    """What a console's compose box needs for one conversation."""
+
+    may_write: bool  # this reader may write here (their scope)
+    window_open: bool  # free text may go now (False also when they never wrote)
+    window_until: datetime | None  # until when; None: no window, or they never wrote
+    taken_over: bool  # the team has it: the agent doesn't answer
+    taken_by: str | None  # who took it over (a reader: an actor id, or whom a service acts for)
+    taken_by_name: str | None  # their name, when they are an actor here
+    until: datetime | None  # the takeover ends then; None: until handed back
+    staff: dict[uuid.UUID, str | None]  # who wrote this conversation's staff messages: names
+
+
+def window(conn: Connection, runtime, conversation_id: uuid.UUID) -> Window | None:
+    """The reply window of a conversation, from their last message; None if they never wrote."""
+    i = runtime.t.inbox
+    last = conn.execute(
+        select(i.c.channel, i.c.received_at, func.now().label("now"))
+        .where(i.c.conversation_id == conversation_id)
+        .order_by(i.c.received_at.desc())
+        .limit(1)
+    ).first()
+    if last is None:
+        return None
+    span = runtime.rules.of(last.channel).reply_window  # the channel's rules, meydan/rules.py
+    if span is None:
+        return Window(True, None, last.channel)
+    return Window(last.now - last.received_at <= span, last.received_at + span, last.channel)
+
+
+def desk(conn: Connection, runtime, conversation_id: uuid.UUID, may_write: bool) -> Desk | None:
+    """The window, the takeover and the staff authors of a conversation; None if there's none."""
+    t = runtime.t
+    cv, o, a = t.conversations, t.outbox, t.actors
+    if conn.scalar(select(cv.c.id).where(cv.c.id == conversation_id)) is None:
+        return None
+    w = window(conn, runtime, conversation_id)
+    hold = takeover_of(conn, t, conversation_id)
+    holder = _actor_id(hold.taken_by) if hold else None
+    staff = set(
+        conn.scalars(
+            select(o.c.author_actor_id).where(
+                o.c.conversation_id == conversation_id,
+                o.c.author == "staff",
+                o.c.author_actor_id.is_not(None),
+            )
+        )
+    )
+    wanted = staff | ({holder} if holder else set())
+    names = (
+        {r.id: r.name for r in conn.execute(select(a.c.id, a.c.name).where(a.c.id.in_(wanted)))}
+        if wanted
+        else {}
+    )
+    return Desk(
+        may_write=may_write,
+        window_open=bool(w and w.open),
+        window_until=w.until if w else None,
+        taken_over=hold is not None,
+        taken_by=hold.taken_by if hold else None,
+        taken_by_name=names.get(holder) if holder else None,
+        until=hold.until if hold else None,
+        staff={k: names.get(k) for k in staff},
+    )
+
+
+def _actor_id(reader: str) -> uuid.UUID | None:
+    """A person's reader is their actor id; a service's is whom it acts for (not an actor here)."""
+    try:
+        return uuid.UUID(reader)
+    except ValueError:
+        return None
 
 
 # --- reading -------------------------------------------------------------------------------
@@ -79,6 +164,7 @@ def mark_read(
     cv = t.conversations
     channel = conn.scalar(select(cv.c.channel).where(cv.c.id == conversation_id))
     emit(conn, t, STAFF_READ, subject_id=conversation_id, channel=channel, data={"reader": reader})
+    conversations.changed(conn, t, conversation_id, conversations.READ, {"reader": reader[:200]})
     return now
 
 
@@ -160,20 +246,27 @@ def takeover(
             set_={"taken_by": stmt.excluded.taken_by, "until": stmt.excluded.until, "at": now},
         )
     )
-    conn.execute(
+    cancelled = conn.execute(
         update(o)
         .where(
             o.c.conversation_id == conversation_id, o.c.status == "pending", o.c.author == "agent"
         )
         .values(status="cancelled", last_error="taken over by a person", updated_at=now)
-    )
+        .returning(o.c.id, o.c.conversation_id, o.c.status)
+    ).all()
+    conversations.statuses(conn, t, cancelled)
+    conversations.changed(conn, t, conversation_id, conversations.TAKEOVER,
+                          {"taken_by": taken_by[:200], "until": until})  # fmt: skip
     return Takeover(taken_by[:200], until, now)
 
 
 def handback(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> bool:
     """Hand it back to the agent. False: it wasn't taken over."""
     h = t.operator_holds
-    return bool(conn.execute(h.delete().where(h.c.conversation_id == conversation_id)).rowcount)
+    if not conn.execute(h.delete().where(h.c.conversation_id == conversation_id)).rowcount:
+        return False
+    conversations.changed(conn, t, conversation_id, conversations.HANDBACK)
+    return True
 
 
 def takeover_of(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> Takeover | None:
@@ -246,9 +339,10 @@ def send(
     ).first()
     if last is None:
         raise NotFoundError("no message from them in this conversation")
-    window = runtime.rules.of(last.channel).reply_window  # the channel's rules, meydan/rules.py
-    if window is not None and conn.scalar(select(func.now())) - last.received_at > window:
-        raise WindowClosedError(f"{last.channel}: more than {window} since their last message")
+    w = window(conn, runtime, conversation_id)
+    if w is not None and not w.open:
+        span = runtime.rules.of(w.channel).reply_window
+        raise WindowClosedError(f"{w.channel}: more than {span} since their last message")
     turn = runtime.enqueue(
         conn,
         channel=last.channel,

@@ -1,6 +1,7 @@
 """The operator's HTTP surface (extra `api`): FastAPI routes over `meydan.operator`.
 
     app.include_router(operator_routes(auth, runtime, labels=...), prefix="/operator")
+    operator_routes(auth, runtime, serve={"desk", "takeover", "handback"})  # only these parts
 
 Reads need the operator surface and every conversation (`ops`, `conversations:read:all`);
 writes (takeover, handback, messages) also need `operator:write`. Who is acting is the principal:
@@ -12,9 +13,9 @@ function from actor ids to a dict per actor, shown as given. meydan knows nothin
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
@@ -24,6 +25,7 @@ from sqlalchemy import func, insert, select
 from meydan import operator
 from meydan.auth.core import Principal
 from meydan.auth.web import Auth
+from meydan.conversations import presence as say_presence
 from meydan.observe import query
 from meydan.observe.query import NEED_TO_KNOW, ConversationRow
 from meydan.visibility import Visibility
@@ -32,6 +34,19 @@ READ = ("ops", "conversations:read:all")
 WRITE = "operator:write"
 
 Labels = Callable[[list[uuid.UUID]], dict[uuid.UUID, dict[str, Any]]]
+
+# What an app may choose to serve (`serve=`), each one route.
+PARTS = {
+    "list": "conversations",  # GET /conversations
+    "row": "conversation",  # GET /conversations/{id}
+    "summary": "summary",  # GET /summary
+    "desk": "desk",  # GET /conversations/{id}/desk
+    "presence": "presence",  # POST /conversations/{id}/presence
+    "read": "read",  # POST /conversations/{id}/read
+    "takeover": "takeover",  # POST /conversations/{id}/takeover
+    "handback": "handback",  # POST /conversations/{id}/handback
+    "messages": "message",  # POST /conversations/{id}/messages
+}
 
 
 class OperatorRow(ConversationRow):
@@ -58,6 +73,11 @@ class MessageRequest(BaseModel):
     )  # who is writing, as their team calls them
 
 
+class PresenceRequest(BaseModel):
+    doing: Literal["viewing", "writing", "left"]
+    name: str | None = Field(default=None, max_length=100)  # as the team calls them
+
+
 class Sent(BaseModel):
     turn_id: uuid.UUID
     taken_until: datetime | None
@@ -75,7 +95,15 @@ def routes(
     labels: Labels | None = None,
     visibility: Visibility = NEED_TO_KNOW,
     take_over_after_writing: timedelta | None = timedelta(minutes=30),
+    serve: Iterable[str] | None = None,
 ) -> APIRouter:
+    """The operator's routes. `serve`: only these parts (names in `PARTS`), for an app that
+    serves the rest its own way; None: all of them."""
+    chosen = set(PARTS) if serve is None else set(serve)
+    if unknown := chosen - set(PARTS):
+        raise ValueError(
+            f"operator routes: no part named {sorted(unknown)}; parts: {sorted(PARTS)}"
+        )
     router = APIRouter(tags=["operator"])
     reads = Annotated[Principal, Depends(auth.require(*READ))]
     writes = Annotated[Principal, Depends(auth.require(*READ, WRITE))]
@@ -153,6 +181,27 @@ def routes(
 
         return await run_in_threadpool(tx, count)
 
+    @router.get("/conversations/{conversation_id}/desk")
+    async def desk(person: reads, conversation_id: uuid.UUID) -> operator.Desk:
+        """The compose box: may this reader write here, is the reply window open (until when),
+        who has it taken over, and the names of the team members who wrote in it."""
+        found = await run_in_threadpool(
+            tx, lambda c: operator.desk(c, runtime, conversation_id, person.has(WRITE))
+        )
+        if found is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found.")
+        return found
+
+    @router.post("/conversations/{conversation_id}/presence", status_code=204)
+    async def presence(person: reads, conversation_id: uuid.UUID, body: PresenceRequest) -> None:
+        """This reader is viewing or writing here (or has left): heard live by the rest of the
+        team for 30 s unless said again (a tab says it every ~10 s). Nothing is stored."""
+        await run_in_threadpool(tx, exists_or_404, conversation_id)
+        await run_in_threadpool(
+            say_presence, engine, conversation_id, reader(person), body.doing,
+            name=body.name,
+        )  # fmt: skip
+
     @router.post("/conversations/{conversation_id}/read", status_code=204)
     async def read(person: reads, conversation_id: uuid.UUID) -> None:
         def mark(conn):
@@ -201,6 +250,7 @@ def routes(
                 conn, runtime, conversation_id, body.text, by,
                 take_over_for=take_over_after_writing, taken_by=reader(person),
             )  # fmt: skip
+            audited(conn, person, "operator:send", conversation_id)  # who wrote, never what
             h = operator.takeover_of(conn, t, conversation_id)
             return Sent(turn_id=turn, taken_until=h.until if h else None)
 
@@ -211,4 +261,6 @@ def routes(
         except operator.WindowClosedError as e:
             raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
 
+    served = {PARTS[part] for part in chosen}
+    router.routes = [r for r in router.routes if getattr(r, "name", None) in served]
     return router

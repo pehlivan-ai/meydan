@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import Connection, func, insert
 
+from meydan import conversations
 from meydan.observe.context import TurnContext
 from meydan.runtime.tables import RuntimeTables
 
@@ -53,6 +54,8 @@ def write_turn(
             actions=list(ctx.actions) or None,
         )
     )
+    conversations.changed(conn, t, ctx.conversation_id, conversations.TURN,
+                          {"turn": str(ctx.turn_id), "status": status})  # fmt: skip
     if usage:
         conn.execute(
             insert(t.usage),

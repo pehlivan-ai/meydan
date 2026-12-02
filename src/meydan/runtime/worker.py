@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import Connection, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
+from meydan import conversations
 from meydan.bus import emit
 from meydan.channels.base import Address, Inbound, Outbound
 from meydan.channels.local import render
@@ -178,11 +179,12 @@ class Worker(_Part):
             last = rows[-1]["message_id"]
             if rows[-1]["hold_reason"] not in (None, "new"):  # "new": nothing decided it
                 turn = replace(turn, why=rows[-1]["hold_reason"])
-            done, unsent = await asyncio.to_thread(self._not_said, conn, key)
+            done, unsent, superseded = await asyncio.to_thread(self._not_said, conn, key)
             if done or unsent:
                 turn = replace(turn, done=done, unsent=unsent)
             started_at = await asyncio.to_thread(conn.scalar, select(_clock()))
             ctx = TurnContext(uuid.uuid4(), key, turn.actor_id)
+            await asyncio.to_thread(conversations.thinking, self.engine, key, ctx.turn_id)
             refresh = None
             if self.presence.typing:
                 await self._read_then_wait(conn, turn, rows)
@@ -213,6 +215,7 @@ class Worker(_Part):
                     trans.rollback()
                     self._record_superseded(turn, ids, ctx, started_at, replies)
                     return False
+                conversations.statuses(conn, self.t, superseded)  # now, at the commit stage
                 self.enqueue(
                     conn,
                     channel=turn.channel,
@@ -243,17 +246,20 @@ class Worker(_Part):
         finally:
             await asyncio.to_thread(conn.close)
 
-    def _not_said(self, conn: Connection, key: uuid.UUID) -> tuple[list[str], list[str]]:
+    def _not_said(self, conn: Connection, key: uuid.UUID) -> tuple[list[str], list[str], list]:
         """What this turn takes over: the agent's replies still waiting to be sent (the person
         wrote again first: they become `superseded`), and since the last reply that went out,
         what turns did and what they were going to say. In the turn's transaction: a turn that
-        fails leaves them as they were."""
+        fails leaves them as they were. The rows it superseded are returned to be published at
+        the turn's commit, not now: the model thinks in between, and nothing may hold the
+        conversation's row meanwhile."""
         o, tu = self.t.outbox, self.t.turns
-        conn.execute(
+        superseded = conn.execute(
             update(o)
             .where(o.c.conversation_id == key, o.c.status == "pending", o.c.author == "agent")
             .values(status="superseded", last_error="the person wrote again before it was sent")
-        )
+            .returning(o.c.id, o.c.conversation_id, o.c.status)
+        ).all()
         went = conn.execute(
             select(o.c.id, o.c.created_at)
             .where(
@@ -283,7 +289,7 @@ class Worker(_Part):
             .order_by(tu.c.started_at)
         ).all()
         done = list(dict.fromkeys(a for each in actions if each for a in each))
-        return done, [render(Outbound.from_payload(m)) for m in unsent]
+        return done, [render(Outbound.from_payload(m)) for m in unsent], superseded
 
     def _replied(self, conn: Connection, turn: Turn, ctx, n: int, *, follow_up: bool) -> None:
         if n:
@@ -312,6 +318,7 @@ class Worker(_Part):
             turn = replace(_turn_from_rows(key, [last]), messages=(), why=why)
             started_at = await asyncio.to_thread(conn.scalar, select(_clock()))
             ctx = TurnContext(uuid.uuid4(), key, turn.actor_id)
+            await asyncio.to_thread(conversations.thinking, self.engine, key, ctx.turn_id)
             if self.presence.typing:
                 await self._typing(turn.to, last["message_id"], key)
             try:
@@ -431,9 +438,13 @@ class Worker(_Part):
                     turn_id=ctx.turn_id, author="agent",
                 )  # fmt: skip
                 o = self.t.outbox
-                conn.execute(
-                    update(o).where(o.c.turn_id == ctx.turn_id).values(status="superseded")
-                )
+                moved = conn.execute(
+                    update(o)
+                    .where(o.c.turn_id == ctx.turn_id)
+                    .values(status="superseded")
+                    .returning(o.c.id, o.c.conversation_id, o.c.status)
+                ).all()
+                conversations.statuses(conn, self.t, moved)
             write_turn(
                 conn,
                 self.t,

@@ -146,6 +146,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.access` | Roles in your OpenFGA model, assignments as rows in your database. | [access](docs/access.md) | available (`access`) |
 | `meydan.visibility` | What a signed-in person sees, applied inside the read models. | [visibility](docs/visibility.md) | available |
 | `meydan.operator` | A person on the team takes over a conversation, writes as themselves, and gives it back. | [operator](docs/operator.md) | available (`api`) |
+| `meydan.conversations` | Everything a console needs to show a team its conversations and act in them, as it happens: the parts in one table (list, thread, unread, the compose box's desk, takeover, writing as yourself), every change as a `conversation.*` event with the conversation's version (a message, its ticks, a turn, "thinking", a takeover, a read mark), a stream filtered for each reader, and presence (who is looking or writing). meydan gives the data and the events; the app gives the screen. | [conversations](docs/conversations.md) | experimental (`api`) |
 | `meydan.notify` | Web Push notifications to the team's own devices. | [notify](docs/notify.md) | available (`notify`) |
 | `meydan.bus` | The bus: domain events and their subscribers (transactional outbox, durable pub/sub): an event written once where it happened; each subscriber gets its own copy, retried with backoff, dead with the reason, never held up by another. The runtime's "message ingested" and "seen" run on it. (`meydan.events` until 0.56.) | [bus](docs/bus.md) | available (`runtime`) |
 | `meydan.live` | Something changed, and everyone watching hears at once: an event states one thing's value and version, published in the transaction that made it (heard once it commits), one listening connection per process, each watcher only what it subscribed to and may see (`allow`), `reset` when it may have missed something. Served to browsers as Server-Sent Events (`meydan.live.web`), with signed links to watch one thing without a session. | [live](docs/live.md) | experimental (`runtime`, web `api`) |
@@ -282,6 +283,7 @@ Each recipe is a few lines in your app. The docs have the code.
 | send a map pin, a photo, a contact card, a link button or choices after the bubbles | `meydan.reply` attachments | [reply](docs/reply.md#attachments-what-goes-after-the-bubbles) |
 | send a file that you keep in your own storage | `meydan.media` | [media](docs/media.md) |
 | let a person on the team take over a conversation | `meydan.operator` | [operator](docs/operator.md) |
+| build a console or dashboard of conversations that updates as things happen | `meydan.conversations` | [conversations](docs/conversations.md) |
 | notify the team's phones | `meydan.notify` | [notify](docs/notify.md) |
 | act on something that happened, in its own time (and another process) | `meydan.bus` | [bus](docs/bus.md) |
 | show a change as it happens (an order ready, a queue moving, a price), on a page or a screen | `meydan.live` | [live](docs/live.md) |

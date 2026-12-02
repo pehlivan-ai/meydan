@@ -18,6 +18,7 @@ from typing import Any, Literal
 from sqlalchemy import Connection, Engine, and_, case, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from meydan import conversations
 from meydan.channels.base import Outbound, TemplateUpdate
 from meydan.runtime.tables import RuntimeTables
 
@@ -154,11 +155,14 @@ def release(conn: Connection, t: RuntimeTables, channel: str, name: str, languag
     """Held messages of a template that is sendable again go back in line, due now. They keep
     their place: being older, they go out before what was queued after them."""
     o = t.outbox
-    return conn.execute(
+    moved = conn.execute(
         update(o)
         .where(o.c.status == "held", _of(t, channel, name, language))
         .values(status="pending", next_attempt_at=func.clock_timestamp(), updated_at=func.now())
-    ).rowcount
+        .returning(o.c.id, o.c.conversation_id, o.c.status)
+    ).all()
+    conversations.statuses(conn, t, moved)
+    return len(moved)
 
 
 def give_up(
@@ -173,11 +177,14 @@ def give_up(
     """Held messages of a template that won't come back (rejected, disabled, deleted)."""
     o = t.outbox
     why = f"template {name} ({language}) is {status}" + (f": {reason}" if reason else "")
-    return conn.execute(
+    moved = conn.execute(
         update(o)
         .where(o.c.status == "held", _of(t, channel, name, language))
         .values(status="dead", last_error=why, updated_at=func.now())
-    ).rowcount
+        .returning(o.c.id, o.c.conversation_id, o.c.status)
+    ).all()
+    conversations.statuses(conn, t, moved)
+    return len(moved)
 
 
 async def sync(engine: Engine, t: RuntimeTables, channel: Any, account: str) -> int:

@@ -257,8 +257,9 @@ or drive a `Hub` with a transport of your own.
 
 ## Operations
 
-- **Proxies**: Caddy's `reverse_proxy` flushes `text/event-stream` at once, but a compressing
-  `encode` in front of it can hold events back, so leave streams out of it. nginx honours the
+- **Proxies**: Caddy's `reverse_proxy` flushes `text/event-stream` at once, and since 2.11.7 its
+  `encode` (compression) streams it too; on an older Caddy, keep `encode` off stream routes
+  (it held events back to fill its buffer). nginx honours the
   `X-Accel-Buffering: no` that FastAPI sets. Keep idle timeouts above 15 s (the keep-alive).
   `ready` is sent first, so a stream that never shows `ready` is being held by something between.
 - **HTTP/2**: over HTTP/1.1, browsers allow only 6 connections per host, open streams included.

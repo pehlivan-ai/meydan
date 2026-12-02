@@ -6,6 +6,41 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-02
+### Added
+- **`meydan.conversations`** (docs/conversations.md), experimental: the core every app's console
+  uses. meydan gives the data, the actions and the live events; the app gives the screen. The
+  parts in one table: the list, the thread, unread counts, the desk, takeover and handback,
+  writing as yourself, the stream, presence.
+  Every change a console shows is published where it happens as a `conversation.*` event (via
+  meydan.live), keyed by the conversation, with its version: `message` (in or out, the line's
+  id), `status` (the ticks: pending, held, sent, delivered, read, failed, dead, cancelled,
+  superseded), `turn`, `takeover`, `handback`, `read`; and, with no version, `thinking` (a turn
+  started) and `presence`. Events carry ids and statuses, never text or addresses.
+  `conversations.changed(conn, t, id, name, data)` is the one seam the runtime publishes
+  through. A turn publishes only at its commit stage, so a message that arrives while the
+  model thinks never waits for it.
+- `GET /observe/stream`: the events each reader may hear (everyone's with
+  `conversations:read:all`, turns only with agent details; otherwise messages and ticks of their
+  own conversations; `conversations.hears`). `POST /operator/conversations/{id}/presence {doing:
+  viewing | writing | left, name?}`: who on the team is looking or writing, heard for 30 s. Both
+  sit on routes an admin service already mounts: no new prefix for a proxy to route.
+- `GET /operator/conversations/{id}/desk` and `operator.desk` / `operator.window`: the compose
+  box (may this reader write, the reply window and until when, who has it taken over and their
+  name, who on the team wrote here).
+- `operator_routes(..., serve={...})`: only the named parts (`list`, `row`, `summary`, `desk`,
+  `presence`, `read`, `takeover`, `handback`, `messages`), for an app that serves the rest its
+  own way. An unknown name raises.
+- `version` on `ConversationRow` and `ConversationDetail`, read before the rest: apply live
+  events newer than it.
+### Changed
+- `POST /operator/conversations/{id}/messages` writes an audit row (`operator:send`, subject
+  the conversation: who wrote, never what).
+### Upgrade
+- A column, `conversations.version` (bigint, default 0): generate your migration. Adding it is
+  instant on Postgres 11+.
+- An app that served its own desk or audited send can mount meydan's (`serve=`).
+
 ## [0.71.0] - 2026-12-02
 ### Added
 - **`meydan.live`** (docs/live.md), experimental: something changed, and everyone watching it

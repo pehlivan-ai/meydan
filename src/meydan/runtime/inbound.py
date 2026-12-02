@@ -9,6 +9,7 @@ from datetime import timedelta
 from sqlalchemy import Connection, case, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from meydan import conversations
 from meydan.channels.base import REACTION, Inbound, StatusUpdate, TemplateUpdate
 from meydan.runtime import identity, ingest, templates
 from meydan.runtime.follow_up import drop as drop_follow_up
@@ -107,6 +108,9 @@ class Receiver(_Part):
             new += len(inserted)
             if inserted:
                 drop_follow_up(conn, self.t, routed.conversation_id)  # they wrote first
+                conversations.changed(conn, self.t, routed.conversation_id, conversations.MESSAGE, {
+                    "message": f"in:{inserted[0][0]}", "direction": "in", "author": "person",
+                })  # fmt: skip
                 for observe in self.on_receive:
                     observe(conn, m, routed)
                 if not self._intercept(conn, m, routed, inserted[0][0]):
@@ -164,9 +168,13 @@ class Receiver(_Part):
             cond &= case(_STATUS_RANK, value=o.c.status, else_=99) < _STATUS_RANK[s.status]
         else:
             return
-        conn.execute(
-            update(o).where(cond).values(status=s.status, last_error=s.error, updated_at=_clock())
-        )
+        moved = conn.execute(
+            update(o)
+            .where(cond)
+            .values(status=s.status, last_error=s.error, updated_at=_clock())
+            .returning(o.c.id, o.c.conversation_id, o.c.status)
+        ).all()
+        conversations.statuses(conn, self.t, moved)  # the ticks, live
         # Receipt times, whatever order receipts arrive in: a read implies it was delivered.
         mine = o.c.channel_message_id == s.message_id
         if s.status in ("delivered", "read"):
