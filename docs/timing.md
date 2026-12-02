@@ -34,13 +34,18 @@ A Pydantic model, `reason` first (written before the choice), then `next`:
 class Wait(BaseModel):
     action: Literal["wait"]
     kind: (
-        Annotated[Literal["opening"], Field(
-            description="they have not said what they want yet: only a greeting, a link or "
-            "picture without a question, or who sent them",
-            json_schema_extra={"reply_after": "30s"})]
+        Annotated[
+            Literal["opening"],
+            Field(
+                description="they have not said what they want yet: only a greeting, a link or "
+                "picture without a question, or who sent them",
+                json_schema_extra={"reply_after": "30s"},
+            ),
+        ]
         | ...
     )
     until: datetime | None  # a time they named
+
 
 class Decision(BaseModel):
     reason: str
