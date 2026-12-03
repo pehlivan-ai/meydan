@@ -6,6 +6,14 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-03
+What the agent reads is what went: a pin reads as a pin, a card as a card.
+### Changed
+- `transcript` (what an agent reads of the conversation): a location or contact card we sent is
+  named by its kind, as an incoming one is: `[location] Place\nAddress`, `[contact] Name\n…`.
+  Its text alone read like something the agent had typed, and models attached the same pin
+  again on later turns. `recall` still wins; what was sent is unchanged. Upgrade: nothing to do.
+
 ## [0.79.0] - 2026-12-03
 Only the newest message is decided; what a reply carries, drawn in meydan.dev.
 ### Changed

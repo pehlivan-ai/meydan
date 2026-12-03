@@ -66,11 +66,26 @@ def transcript(
         (
             at,
             id_,
-            Said(at, "out", who, (msg or {}).get("recall") or (msg or {}).get("text") or "", turn),
+            Said(at, "out", who, recalled(msg or {}), turn),
         )  # fmt: skip
         for at, id_, who, msg, turn in outs
     ]
     return [said for _, _, said in sorted(lines, key=lambda x: (x[0], x[1]))[-limit:]]
+
+
+# Our own messages whose text alone reads like something typed: named by their kind, as an
+# incoming one is (`describe`), so an agent reading the transcript knows a pin or a card went.
+LABELLED_KINDS = frozenset({"location", "contact"})
+
+
+def recalled(msg: dict) -> str:
+    """What an agent reads of a message we sent: its `recall` if it has one, else its text, a
+    location or contact card named by its kind ("[location] Place\nAddress")."""
+    if msg.get("recall"):
+        return msg["recall"]
+    text = msg.get("text") or ""
+    kind = msg.get("kind")
+    return f"[{kind}] {text}".strip() if kind in LABELLED_KINDS else text
 
 
 def _reacted_to(conn: Connection, t: RuntimeTables, ids: list[str]) -> dict[str, str]:
@@ -83,7 +98,7 @@ def _reacted_to(conn: Connection, t: RuntimeTables, ids: list[str]) -> dict[str,
     for mid, msg in conn.execute(
         select(o.c.channel_message_id, o.c.message).where(o.c.channel_message_id.in_(ids))
     ):
-        found[mid] = (msg or {}).get("recall") or (msg or {}).get("text") or ""
+        found[mid] = recalled(msg or {})
     for mid, text in conn.execute(select(i.c.message_id, i.c.text).where(i.c.message_id.in_(ids))):
         found.setdefault(mid, text or "")
     return found

@@ -115,3 +115,28 @@ async def test_a_delivered_message_forgets_its_fallback(db):
     receive(rt, statuses=[StatusUpdate("whatsapp", row["channel_message_id"], "delivered", T0)])
     [row] = outbox(rt)
     assert row["status"] == "delivered" and "fallback" not in row["message"]
+
+
+async def test_a_pin_or_a_card_we_sent_reads_as_one_in_the_transcript(db):
+    # Its text alone ("Place\nAddress") read like something the agent typed: models repeated
+    # the pin on later turns, sure they had only written an address.
+    async def plan(turn):
+        return [
+            Outbound.location_message(41.0, 29.0, place="Court One", address="1 Main St"),
+            Outbound.text_message("https://maps.example/court-one"),
+            Outbound.contact_message("Desk", "+15550003002"),
+        ]
+
+    rt = runtime(db, plan, FakeChannel())
+    receive(rt, [msg("a1", "where?", T0, sender=ANNA)])
+    await rt.work_once()
+    rows = outbox(rt)
+    with rt.engine.connect() as c:
+        lines = rt.transcript(c, rows[0]["conversation_id"])
+    said = [line.text for line in lines if line.direction == "out"]
+    assert said == [
+        "[location] Court One\n1 Main St",
+        "https://maps.example/court-one",
+        "[contact] Desk\n+15550003002",
+    ]
+    assert rows[0]["message"]["text"] == "Court One\n1 Main St"  # what was sent is unchanged
