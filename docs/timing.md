@@ -61,6 +61,9 @@ right. `meydan.dev` shows every wait and follow-up, and moves time ahead to see 
 | The agent wrote (`turn.replied`) | no follow-up | no follow-up | follow up then, if they don't write | no follow-up |
 
 A new message from the person decides again: it replaces the hold, and drops a follow-up.
+**A follow-up belongs to the newest line.** One decided after the agent wrote is set only if
+nothing newer came while it was decided (their message, or another reply of the agent: each
+decides again); what code sends after a reply (buttons, a card) decides nothing.
 **Only the newest message is decided.** One thought often comes as pieces ("hi" "for doctors"
 "what's on"): when a message has a newer one after it, its decision is not asked for, and if the
 newer one comes while it is being decided, it is not written. Its hold says `NEWER` ("new message

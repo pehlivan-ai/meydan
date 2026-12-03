@@ -467,3 +467,33 @@ async def test_a_message_that_comes_while_deciding_takes_the_decision_over(db):
     with rt.engine.connect() as c:
         holds = dict(c.execute(select(i.c.text, i.c.hold_reason)).all())
     assert holds["naptın abi"] == NEWER and holds["keyifler nasıl?"].startswith("send")
+
+
+async def test_a_follow_up_decided_while_they_answer_is_not_written(db):
+    """Dev sim, 2026-12-03: after our question, the decision to look again in an hour was still
+    on its way when they answered; written after their answer, it outlived the next reply. A
+    follow-up belongs to the newest line: one decided from an older moment is not written."""
+    rt = None
+
+    async def decide(moment: Moment, decision):
+        last = moment.lines[-1]
+        if last.who == "agent" and last.text.startswith("Court 5"):
+            receive(rt, [msg("a2", "yes please", datetime.now(UTC))])  # they answer meanwhile
+            return wait("their_move", "we offered a slot")
+        if last.who == "agent":
+            return send("nothing more")  # after our answer to "yes please": no follow-up
+        return send("a whole thought")
+
+    rt = setup(db, decide)
+
+    async def offer(turn):
+        if turn.text == "any court?":
+            return [Outbound.text_message("Court 5 at 10, shall I book it?")]
+        return [Outbound.text_message("Booked.")]
+
+    rt.handler = offer
+    receive(rt, [msg("a1", "any court?", datetime.now(UTC))])
+    await step(rt)
+    await step(rt)
+    assert sent(rt)[-1] == "Booked."
+    assert conversation(rt).follow_up_at is None  # the hour after "shall I book it?" is gone

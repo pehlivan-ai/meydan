@@ -6,6 +6,20 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.84.0] - 2026-12-03
+The agent sees what waits, and a follow-up belongs to the newest line.
+### Added
+- `meydan.agent.waiting`, in every turn's view: the questions asked of this person with buttons,
+  unanswered and in time (their words, until when), and what they wait for from someone else.
+  docs/expect.md, "In the agent's view".
+### Fixed
+- `meydan.timing`: a follow-up decided after the agent wrote is not set when their message, or
+  another reply of the agent, came while it was decided (it outlived the next reply, dev sim
+  2026-12-03). What code sends after a reply decides nothing and doesn't count.
+- meydan.dev: each message and console line shows on the app's clock as it was then, and a wait
+  at the time it will be (`meydan.clock.Ahead` keeps its moves: `by_at`); a reply after time
+  was moved showed the real time.
+
 ## [0.83.0] - 2026-12-03
 meydan.problems: what went wrong, named and written down; the app says whether the agent knows.
 

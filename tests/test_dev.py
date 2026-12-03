@@ -103,7 +103,15 @@ async def test_moving_time_ahead_moves_the_apps_clock_as_far(db):
     before = clock.now()
     c.post("/dev/skip", json={"from": me, "seconds": 3600})
     assert timedelta(minutes=59) < clock.now() - before < timedelta(minutes=61)
-    assert c.get("/dev/timeline", params={"sender": me}).json()["app"]["ahead_s"] == 3600
+    seen = c.get("/dev/timeline", params={"sender": me}).json()
+    assert seen["app"]["ahead_s"] == 3600
+    [so] = [m for m in seen["messages"] if m["text"] == "so"]
+    assert so["shown"] == so["at"]  # before the move: its own time
+    c.post("/dev/messages", json={"from": me, "text": "later"})
+    seen = c.get("/dev/timeline", params={"sender": me}).json()
+    [later] = [m for m in seen["messages"] if m["text"] == "later"]
+    shift = datetime.fromisoformat(later["shown"]) - datetime.fromisoformat(later["at"])
+    assert shift == timedelta(hours=1)  # after it: on the app's clock
 
 
 async def test_a_tap_reaches_the_app_as_the_choice_it_was_and_typing_shows_during_the_turn(db):

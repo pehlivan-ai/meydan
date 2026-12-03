@@ -87,7 +87,7 @@ function drawChat(d) {
     if (m.status === "failed" || m.status === "dead") li.classList.add("failed");
     if (m.card) li.append(...drawn(m.card));
     if (text || !m.card) li.append(document.createTextNode(text || (m.kind !== "text" ? `[${m.kind}]` : "")));
-    const meta = el("span", "msg-meta", hhmm(m.at));
+    const meta = el("span", "msg-meta", hhmm(m.shown || m.at));  // the app's clock, as it was
     if (mine) meta.append(el("span", `tick${m.seen ? " read" : ""}`, "✓✓"));
     else if (m.status !== "sent" && m.status !== "read" && m.status !== "delivered") {
       meta.append(document.createTextNode(` · ${m.status}`));
@@ -188,7 +188,9 @@ function drawWaits(d) {
     top.append(el("strong", null, w.label));
     if (w.kind) top.append(el("span", "chip is-wait", w.kind));
     const left = w.at ? (ms(w.at) - ms(d.now)) / 1000 : 0;
-    const when = !w.at ? "deciding…" : left > 0 ? `${hhmmss(w.at)} · in ${span(left)}` : "now";
+    const ahead = d.app ? d.app.ahead_s * 1000 : 0;  // a wait shown on the app's clock
+    const shown = w.at ? new Date(ms(w.at) + ahead) : null;
+    const when = !w.at ? "deciding…" : left > 0 ? `${hhmmss(shown)} · in ${span(left)}` : "now";
     top.append(el("span", "wait-when", when));
     li.append(top);
     if (w.why) li.append(el("span", "wait-why", w.why));
@@ -207,7 +209,7 @@ function drawEvents(d) {
   if (!d.events.length) list.append(el("li", "event", "Nothing yet."));
   for (const e of d.events) {
     const li = el("li", "event");
-    li.append(el("time", null, hhmmss(e.at)));
+    li.append(el("time", null, hhmmss(e.shown || e.at)));
     const head = el("div", "event-head");
     if (e.kind === "message") {
       head.append(el("span", "chip", "message"), el("span", "event-text", `“${e.text || ""}”`));
@@ -222,7 +224,7 @@ function drawEvents(d) {
       }
     } else if (e.kind === "quiet") {
       head.append(el("span", "chip is-wait", "stayed quiet"));
-      if (e.next) head.append(el("span", "num", `looks again ${hhmm(e.next)}`));
+      if (e.next) head.append(el("span", "num", `looks again ${hhmm(new Date(ms(e.next) + (d.app ? d.app.ahead_s * 1000 : 0)))}`));
       li.append(head);
       if (e.why) li.append(el("div", "event-why", e.why));
     } else if (e.kind === "unsent") {

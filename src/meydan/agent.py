@@ -317,6 +317,9 @@ class AgentHandler:
             lines.append(f"Now ({self.clock.zone}): {self.clock.format_datetime(self.clock.now())}")
         if self.now is not None:
             lines.extend(self.now(turn))
+        if self.tables is not None and getattr(turn, "actor_id", None) is not None:
+            with self.engine.connect() as conn:
+                lines.extend(waiting(conn, self.tables, turn.actor_id, self.clock))
         why = getattr(turn, "why", None)
         if not turn.messages:
             return FOLLOW_UP.format(why=why or "") + (
@@ -475,6 +478,43 @@ def filled(out: list[Outbound]) -> list[Outbound]:
             out.append(o.message)
             ctx.filled.append(o.key)
     return out
+
+
+def waiting(conn: Any, t: Any, actor_id: Any, clock: Clock | None = None) -> list[str]:
+    """What waits on someone's answer, as the turn's view reads it, so the model never guesses:
+    the questions asked of this person with buttons still unanswered (their words, until when),
+    and what this person waits for from someone else (an invitation they sent). From meydan's
+    expectations; the app adds its own (an open form, something it owes) with `now=`."""
+    from sqlalchemy import String, and_, cast, func, select  # noqa: PLC0415
+
+    from meydan.channels.base import Outbound  # noqa: PLC0415
+    from meydan.channels.local import render  # noqa: PLC0415
+
+    e, o, cl = t.expectations, t.outbox, t.claims
+    mine = select(cl.c.identity_id).where(
+        cl.c.actor_id == actor_id, cl.c.state == "active", cl.c.valid_to.is_(None)
+    )
+    rows = conn.execute(
+        select(e.c.id, e.c.kind, e.c.expires_at, e.c.identity_id.in_(mine).label("theirs"),
+               o.c.message)
+        .outerjoin(o, and_(o.c.ref == func.concat("expect:", cast(e.c.id, String))))
+        .where(e.c.state == "pending", e.c.expires_at > func.clock_timestamp(),
+               (e.c.identity_id.in_(mine)) | (e.c.created_by == actor_id))
+        .order_by(e.c.created_at)
+    ).all()  # fmt: skip
+
+    def when(at: datetime) -> str:
+        return clock.format_datetime(at) if clock is not None else at.isoformat(timespec="minutes")
+
+    out = []
+    for r in rows:
+        asked = render(Outbound.from_payload(r.message)) if r.message else f"({r.kind})"
+        if r.theirs:
+            out.append(f"Asked them, waiting for their tap: {asked} (until {when(r.expires_at)})")
+        else:
+            out.append(f"They wait for someone else's answer ({r.kind}, until "
+                       f"{when(r.expires_at)})")  # fmt: skip
+    return ["Waiting now:", *(f"- {x}" for x in out)] if out else []
 
 
 def quiet(q: Quiet) -> None:

@@ -47,7 +47,7 @@ from zoneinfo import ZoneInfo
 from pydantic import AliasChoices, BaseModel, Field, create_model, field_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import Engine, and_, func, or_, select
+from sqlalchemy import Connection, Engine, and_, func, or_, select
 
 from meydan.bus import DomainEvent, Later, PermanentError, Subscriber
 from meydan.rules import DEFAULT, Rules
@@ -391,6 +391,7 @@ class Timing:
         if state is None:
             return  # they wrote meanwhile (their message decides), or follow-ups used up
         channel, now = state
+        seen = await asyncio.to_thread(self._newest, conversation_id)
         moment = await asyncio.to_thread(self.moment, conversation_id, channel)
         decided = await self._decide(moment)
         if decided is None or decided.next.action == "send":
@@ -399,11 +400,33 @@ class Timing:
         follows = self.kinds[decided.next.kind].follow_up
         at = self._at(decided.next, now, moment) if follows else None
         with self._engine().begin() as conn:
+            if self._newest(conversation_id, conn) != seen:
+                # They wrote, or we did, while it was decided: a follow-up belongs to the newest
+                # line, and the newer line's own decision sets it (dev sim, 2026-12-03: one
+                # decided before their answer was written after it and outlived the next reply).
+                return
             if at is None:
                 drop(conn, self._t(), conversation_id)
             else:
                 why = f"follow up ({decided.next.kind}): {decided.reason}"
                 follow_up(conn, self._t(), conversation_id, at, why)
+
+    def _newest(self, conversation_id: uuid.UUID, conn: Connection | None = None) -> tuple:
+        """The conversation's newest lines that each decide again (theirs, the agent's reply):
+        what a decision was made from. What code sends after a reply (a form's buttons, a card)
+        decides nothing, so it doesn't count."""
+        t = self._t()
+        i, o = t.inbox, t.outbox
+        q_in = select(func.max(i.c.received_at)).where(i.c.conversation_id == conversation_id)
+        q_out = select(func.max(o.c.created_at)).where(
+            o.c.conversation_id == conversation_id,
+            o.c.author == "agent",
+            o.c.status.not_in(("failed", "dead", "cancelled", "superseded")),
+        )
+        if conn is not None:
+            return conn.scalar(q_in), conn.scalar(q_out)
+        with self._engine().connect() as c:
+            return c.scalar(q_in), c.scalar(q_out)
 
     def _at(self, wait: BaseModel, base: datetime, moment: Moment) -> datetime | None:
         """When to answer or look again, on the database's clock: the time they named, or the

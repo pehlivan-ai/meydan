@@ -44,12 +44,23 @@ class Ahead:
 
     def __init__(self, base: Callable[[], datetime] = _utcnow):
         self.base, self.by = base, timedelta(0)
+        self.moves: list[tuple[datetime, timedelta]] = []  # (real time of a move, `by` after it)
 
     def __call__(self) -> datetime:
         return self.base() + self.by
 
     def move(self, seconds: float) -> None:
         self.by += timedelta(seconds=max(seconds, 0.0))
+        self.moves.append((self.base(), self.by))
+
+    def by_at(self, when: datetime) -> timedelta:
+        """How far it was moved at the real time `when`: what happened then happened at
+        `when + by_at(when)` on this clock (a message before a move keeps its time)."""
+        by = timedelta(0)
+        for at, after in self.moves:
+            if at <= when:
+                by = after
+        return by
 
 
 @dataclass(frozen=True)

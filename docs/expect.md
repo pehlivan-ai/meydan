@@ -31,6 +31,13 @@ so a webhook delivered twice can't run the app's handler twice.
 
 Button payloads are `expect:<token>:<option>`; only the token's hash is stored.
 
+## In the agent's view
+`meydan.agent` puts what waits on someone's answer into each turn (`waiting`): the questions
+asked of this person with buttons, unanswered and in time (their words, until when), and what
+they wait for from someone else (an invitation they sent: `created_by`). The model never has to
+guess whether it asked something. The app adds what it knows beyond meydan (an open form:
+`Forms.context`; something it owes) with `now=`.
+
 ## Checks on an answer, in order
 1. The token is known and its kind has a handler (else `Replies.unknown`).
 2. Not cancelled / already answered / closed (each its own reply).

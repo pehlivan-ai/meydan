@@ -214,3 +214,23 @@ def test_something_we_owe_is_completed_by_its_key_from_our_side(db):
         with pytest.raises(NotCompletedError) as other:
             complete_by_key(c, t, kind="other", key="booking:1", answer="sent")
         assert other.value.reason == "unknown"
+
+
+async def test_what_waits_on_their_answer_is_in_the_agents_view(db):
+    """The agent never guesses whether it asked something: a question asked of this person with
+    buttons, unanswered and in time, is in its turn's view (meydan.agent.waiting)."""
+    from meydan.agent import waiting  # noqa: PLC0415
+
+    rt, _, _ = setup(db)
+    receive(rt, [msg("w9", "hello", T0, sender=PHONE)])  # they wrote: an actor, an active claim
+    exp, _ = await asked(rt)
+    cl, i = rt.t.claims, rt.t.identities
+    with rt.engine.connect() as c:
+        actor = c.scalar(select(cl.c.actor_id).join(i, i.c.id == cl.c.identity_id)
+                         .where(i.c.value == PHONE))  # fmt: skip
+        lines = waiting(c, rt.t, actor)
+    assert lines[0] == "Waiting now:" and "Asked them, waiting for their tap" in lines[1]
+    assert "invite" in lines[1]
+    with rt.engine.begin() as c:
+        cancel(c, rt.t, exp.id)
+        assert waiting(c, rt.t, actor) == []  # answered or closed: nothing waits

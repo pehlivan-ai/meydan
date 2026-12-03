@@ -141,6 +141,9 @@ def timeline(runtime: Runtime, sender: str, clock: Clock | None = None) -> dict[
         ).first()
     messages.sort(key=lambda m: m["at"])
     events.sort(key=lambda e: e["at"])
+    if clock is not None and isinstance(clock.source, Ahead):  # on the app's clock, as it was
+        for x in (*messages, *events):
+            x["shown"] = x["at"] + clock.source.by_at(x["at"])
     follow_up = {"at": pending[0], "why": pending[1]} if pending else None
     return {"now": now, "messages": messages, "events": events, "follow_up": follow_up,
             "typing_at": typing_at, "app": app_time(clock)}  # fmt: skip
