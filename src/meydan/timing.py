@@ -47,9 +47,9 @@ from zoneinfo import ZoneInfo
 from pydantic import AliasChoices, BaseModel, Field, create_model, field_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, and_, func, or_, select
 
-from meydan.bus import DomainEvent, PermanentError, Subscriber
+from meydan.bus import DomainEvent, Later, PermanentError, Subscriber
 from meydan.rules import DEFAULT, Rules
 from meydan.runtime.follow_up import drop, follow_up
 from meydan.runtime.hold import hold
@@ -241,14 +241,15 @@ class TimingSettings(BaseSettings):
         return {"on": True, "off": False}.get(str(v).strip().lower(), v)
 
 
-def _decider(model_or_decide: Any) -> Decide:
+def _decider(model_or_decide: Any, notes: str | None = None) -> Decide:
     """A decider as given (an async `(Moment, decision) -> decision`), or one asking this model
-    (a Pydantic AI model or its name)."""
+    (a Pydantic AI model or its name), its instructions followed by the app's `notes`."""
     if inspect.iscoroutinefunction(model_or_decide) or inspect.iscoroutinefunction(
         getattr(model_or_decide, "__call__", None)  # noqa: B004 (an object whose call is async)
     ):
         return model_or_decide
-    return model_decider(model_or_decide)
+    instructions = f"{INSTRUCTIONS}\n\n{notes.strip()}" if notes and notes.strip() else INSTRUCTIONS
+    return model_decider(model_or_decide, instructions)
 
 
 class Timing:
@@ -270,6 +271,8 @@ class Timing:
         most: timedelta = timedelta(hours=24),
         lines: int = 10,
         clock: "Clock | None" = None,
+        settle_s: float = 0.0,
+        notes: str | None = None,
     ):
         if not waits:
             raise TypeError(
@@ -287,7 +290,11 @@ class Timing:
             for name, k in kinds(decision).items()
         }
         self.patience = patience
-        self.decide, self.decision = _decider(model), decision
+        self.decide, self.decision = _decider(model, notes), decision
+        # A message is decided at once (settle_s 0): the newest message's decision is the one
+        # that counts and an older one is read with it, also when it comes while deciding.
+        # settle_s > 0 waits that long for more first: fewer decider calls, every message later.
+        self.settle_s = settle_s
         # The app's clock (the time the model is told, and places a time they name in); waits are
         # kept on the database's. They differ only where the app's is moved (meydan.dev).
         self.clock = clock
@@ -316,7 +323,7 @@ class Timing:
     def hold_new_s(self) -> float:
         """Each new message is held this long while the decision is made (longer than it may
         take): no turn starts before it."""
-        return self.timeout_s + 3.0
+        return self.timeout_s + self.settle_s + 3.0
 
     def bind(self, runtime: "Runtime") -> list[Subscriber]:
         """Called by `Runtime(timing=...)`: its database, and the subscribers it runs."""
@@ -330,18 +337,27 @@ class Timing:
         ]  # fmt: skip
 
     # They wrote: hold their message until it is time to answer.
-    async def they_wrote(self, event: DomainEvent) -> None:
+    async def they_wrote(self, event: DomainEvent) -> Later | None:
         if event.subject_id is None:
             raise PermanentError("no message")
         found = await asyncio.to_thread(self._message, event.subject_id)
         if found is None:
-            return  # answered already
-        conversation_id, channel, received_at = found
+            return None  # answered already
+        conversation_id, channel, received_at, age_s, newer = found
         if self.rules.of(channel).in_pieces is False:
             await asyncio.to_thread(self._hold, event.subject_id, 0, "whole", True)
-            return
+            return None
+        if newer:  # a newer message decides for the whole thought; this one is read with it
+            await asyncio.to_thread(self._hold, event.subject_id, 0, NEWER, True)
+            return None
+        if age_s < self.settle_s:  # more may come right away: decide once it settles
+            return Later(self.settle_s - age_s)
         moment = await asyncio.to_thread(self.moment, conversation_id, channel)
         decided = await self._decide(moment)
+        again = await asyncio.to_thread(self._message, event.subject_id)
+        if again is not None and again[4]:  # a newer one came while deciding: it decides
+            await asyncio.to_thread(self._hold, event.subject_id, 0, NEWER, True)
+            return None
         if decided is None or decided.next.action == "send":
             why = decided.reason if decided else "answered now (no decision)"
             await asyncio.to_thread(self._hold, event.subject_id, 0, f"send: {why}", True)
@@ -434,17 +450,34 @@ class Timing:
         with self._engine().begin() as conn:
             hold(conn, self._t(), inbox_id, seconds, reason, answer=answer)
 
-    def _message(self, inbox_id: uuid.UUID) -> tuple[uuid.UUID, str, datetime] | None:
+    def _message(self, inbox_id: uuid.UUID) -> tuple[uuid.UUID, str, datetime, float, bool] | None:
+        """Its conversation, channel and arrival; how many seconds ago it came; and whether a
+        newer message from them came after it. None once it was answered."""
         i = self._t().inbox
         with self._engine().connect() as conn:
             r = conn.execute(
-                select(i.c.conversation_id, i.c.channel, i.c.received_at, i.c.processed_at).where(
-                    i.c.id == inbox_id
-                )
+                select(
+                    i.c.conversation_id,
+                    i.c.channel,
+                    i.c.received_at,
+                    i.c.processed_at,
+                    func.clock_timestamp().label("now"),
+                ).where(i.c.id == inbox_id)
             ).first()
-        if r is None or r.processed_at is not None:
-            return None
-        return r.conversation_id, r.channel, r.received_at
+            if r is None or r.processed_at is not None:
+                return None
+            newer = conn.scalar(
+                select(func.count()).where(
+                    i.c.conversation_id == r.conversation_id,
+                    # after it: later, or in the same delivery and stored after it (uuidv7)
+                    or_(
+                        i.c.received_at > r.received_at,
+                        and_(i.c.received_at == r.received_at, i.c.id > inbox_id),
+                    ),
+                )
+            )
+        age = (r.now - r.received_at).total_seconds()
+        return r.conversation_id, r.channel, r.received_at, age, bool(newer)
 
     def _after_reply(self, conversation_id: uuid.UUID) -> tuple[str, datetime] | None:
         """(channel, now) when a follow-up may be set: nothing from them waits, none is set (their
@@ -484,13 +517,13 @@ class Timing:
             now = conn.scalar(select(func.clock_timestamp()))
             theirs = conn.execute(
                 # received_at: the database's clock, as our lines' (a phone's clock may be off)
-                select(i.c.kind, i.c.text, i.c.received_at.label("at"))
+                select(i.c.kind, i.c.text, i.c.received_at.label("at"), i.c.id)
                 .where(i.c.conversation_id == conversation_id)
-                .order_by(i.c.received_at.desc())
+                .order_by(i.c.received_at.desc(), i.c.id.desc())
                 .limit(self.lines)
             ).all()
             ours = conn.execute(
-                select(o.c.message["text"].astext.label("text"), o.c.created_at.label("at"))
+                select(o.c.message["text"].astext.label("text"), o.c.created_at.label("at"), o.c.id)
                 .where(
                     o.c.conversation_id == conversation_id,
                     o.c.status.not_in(("failed", "dead", "cancelled", "superseded")),
@@ -498,12 +531,13 @@ class Timing:
                 .order_by(o.c.created_at.desc())
                 .limit(self.lines)
             ).all()
+        # In arrival order; messages that came in one delivery share a time: their ids order them
         rows = [("person", r.text if r.kind == "text" else f"[{r.kind}] {r.text or ''}".strip(),
-                 r.at) for r in theirs]  # fmt: skip
-        rows += [("agent", r.text or "", r.at) for r in ours]
-        rows = sorted(rows, key=lambda r: r[2])[-self.lines :]
+                 r.at, str(r.id)) for r in theirs]  # fmt: skip
+        rows += [("agent", r.text or "", r.at, str(r.id)) for r in ours]
+        rows = sorted(rows, key=lambda r: (r[2], r[3]))[-self.lines :]
         lines, before = [], None
-        for who, text, at in rows:
+        for who, text, at, _ in rows:
             gap = (at - before).total_seconds() if before else 0.0
             lines.append(Line(who, text, round(gap, 1)))
             before = at
@@ -511,6 +545,10 @@ class Timing:
         ahead = app_now - now if abs(app_now - now) > timedelta(seconds=5) else timedelta(0)
         return Moment(tuple(lines), channel, (now + ahead).astimezone(self.tz), ahead)
 
+
+# The hold of a message a newer one came after: the state changed, and the newer one's decision
+# (which reads both) is the one that counts.
+NEWER = "new message came: decided with it, both read together"
 
 INSTRUCTIONS = """You decide when an assistant in a chat should write, so that it answers a
 person's whole thought once instead of interrupting, and follows up only when it helps. People

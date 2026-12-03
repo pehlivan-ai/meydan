@@ -2,7 +2,7 @@
 runtime's hold and follow-up."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
@@ -16,6 +16,7 @@ from meydan.observe import acted
 from meydan.rules import DEFAULT
 from meydan.runtime import Runtime, RuntimeConfig, Turn, follow_up
 from meydan.timing import (
+    NEWER,
     Kind,
     Line,
     Moment,
@@ -390,6 +391,7 @@ async def test_a_quiet_look_sends_nothing_and_sets_the_next_look_it_asked_for(db
 
     async def quiet(turn):
         current_turn().look_again = (later, "looking again (quiet before: they'll think)")
+        current_turn().quiet = "they'll think"
         return []
 
     before = len(sent(rt))
@@ -399,3 +401,69 @@ async def test_a_quiet_look_sends_nothing_and_sets_the_next_look_it_asked_for(db
     await step(rt)
     _, at, why = conversation(rt)
     assert len(sent(rt)) == before and at == later and why.startswith("looking again")
+    ev = rt.t.events
+    with rt.engine.connect() as c:
+        [data] = c.scalars(select(ev.c.data).where(ev.c.kind == "turn.quiet")).all()
+    assert data["why"] == "they'll think" and data["next"] == later.isoformat()
+
+
+async def test_a_burst_is_decided_once_for_its_newest_message_after_it_settles(db):
+    """ "selam doktorlar için" "ne" "var" in a second: no decision while it may go on; then one,
+    for the newest, which sees all three; the older ones join it (no model call each)."""
+    asked: list[Moment] = []
+    rt = setup(db, by_last_line(asked), settle_s=0.4)
+    t0 = datetime.now(ZoneInfo("UTC"))
+    receive(rt, [msg("b1", "selam doktorlar için", t0), msg("b2", "ne", t0),
+                 msg("b3", "var?", t0)])  # fmt: skip
+    await step(rt)
+    assert asked == [] and sent(rt) == []  # not settled yet
+    await asyncio.sleep(0.5)
+    await step(rt)
+    theirs = [m for m in asked if m.lines[-1].who == "person"]  # (after it: our reply's)
+    assert len(theirs) == 1 and [x.text for x in theirs[0].lines][-3:] == [
+        "selam doktorlar için",
+        "ne",
+        "var?",
+    ]
+    i = rt.t.inbox
+    with rt.engine.connect() as c:
+        holds = dict(c.execute(select(i.c.text, i.c.hold_reason)).all())
+    assert holds["selam doktorlar için"] == holds["ne"] == NEWER
+    assert holds["var?"].startswith("send")
+    assert len(sent(rt)) == 1  # one answer to the whole thought
+
+
+def test_the_apps_notes_follow_the_deciders_instructions():
+    """An app says what its people's language does ("için" may end a Turkish sentence)."""
+    seen = {}
+
+    def model(messages, info):
+        seen["instructions"] = info.instructions
+        raise RuntimeError("enough")
+
+    from pydantic_ai.models.function import FunctionModel  # noqa: PLC0415
+
+    timed = Timing(FunctionModel(model), WAITS, notes="Turkish: a sentence may end with için.")
+    with pytest.raises(RuntimeError):
+        asyncio.run(timed.decide(Moment((), "whatsapp", datetime.now(UTC), timedelta(0)),
+                                 timed.decision))  # fmt: skip
+    assert seen["instructions"].endswith("Turkish: a sentence may end with için.")
+
+
+async def test_a_message_that_comes_while_deciding_takes_the_decision_over(db):
+    """The decision for "naptın abi" is on its way when "keyifler nasıl" comes: it is not
+    written; the older one joins the newer, whose own decision counts."""
+    rt = None
+
+    async def decide(moment: Moment, decision):
+        if moment.lines[-1].text == "naptın abi":
+            receive(rt, [msg("r2", "keyifler nasıl?", datetime.now(UTC))])
+        return send("whole")
+
+    rt = setup(db, decide)
+    receive(rt, [msg("r1", "naptın abi", datetime.now(UTC))])
+    await step(rt)
+    i = rt.t.inbox
+    with rt.engine.connect() as c:
+        holds = dict(c.execute(select(i.c.text, i.c.hold_reason)).all())
+    assert holds["naptın abi"] == NEWER and holds["keyifler nasıl?"].startswith("send")

@@ -236,15 +236,19 @@ NO_TEXT = "(a message with no text: a photo, a voice note)"
 # A turn with no new message (meydan.runtime.follow_up): the model is told why it writes now.
 FOLLOW_UP = (
     "(No new message from them: you are looking at the conversation again on your own. {why} "
-    "Write only if it helps them now; otherwise answer Quiet: nothing is sent, and you may say "
-    "when to look again.)"
+    "When they still have a step to take (something they started and haven't finished), write "
+    "one short, warm line: a gentle reminder and an offer to help, no pressure, without "
+    "repeating what you sent. Answer Quiet (nothing is sent; you may say when to look again) "
+    "only when nothing waits on them, or you already reminded them since they last wrote.)"
 )
 LOOK_AGAIN_MIN = timedelta(minutes=10)  # a quiet look sets the next one no sooner than this
 
 
 class Quiet(BaseModel):
-    """Send nothing now: writing would not help them yet (only when looking again on your own,
-    with no new message from them). Their next message always gets an answer."""
+    """Send nothing now (only when looking again on your own, with no new message from them):
+    nothing waits on them, or they were already reminded since they last wrote. When a step of
+    theirs is still open, a short, warm reminder is better than silence. Their next message
+    always gets an answer."""
 
     why: str = Field(description="a few words on why nothing is sent now, written first")
     look_again: str | None = Field(
@@ -404,6 +408,8 @@ def quiet(q: Quiet) -> None:
     from meydan.timing import duration  # noqa: PLC0415 (timing imports the runtime)
 
     ctx = current_turn()
+    if ctx is not None:
+        ctx.quiet = q.why[:500]
     try:
         after = duration(q.look_again)
     except ValueError:

@@ -35,17 +35,47 @@ def app_time(clock: Clock | None) -> dict[str, Any] | None:
     return {"now": clock.now(), "ahead_s": ahead.total_seconds(), "zone": clock.zone}
 
 
+def card(message: Outbound) -> dict[str, Any] | None:
+    """What a message shows beyond its text, as the channel draws it: a link's button, a pin, a
+    contact card, a picture, a template's name; and the touchpoint it says. None for plain text."""
+    shown: dict[str, Any] = {"type": message.kind}
+    if message.kind == "link":
+        shown.update(label=message.url_label or "Open", url=message.url)
+    elif message.kind == "location":
+        shown.update(place=message.place, address=message.address, lat=message.lat,
+                     lng=message.lng)  # fmt: skip
+    elif message.kind == "contact":
+        shown.update(name=message.contact_name, phone=message.contact_phone,
+                     org=message.contact_org, title=message.contact_title)  # fmt: skip
+    elif message.kind == "image":
+        shown.update(media=message.media)
+    elif message.kind == "template":
+        shown.update(template=message.template, params=message.params,
+                     url_suffix=message.url_suffix)  # fmt: skip
+    elif not message.touchpoint:
+        return None
+    shown["touchpoint"] = message.touchpoint
+    return shown
+
+
 def said(message: Outbound) -> tuple[str, list[dict[str, str]]]:
     """A reply as the person sees it: its text, and what they can tap (each with what a tap sends
     back: a choice's id, a quick reply's payload)."""
     if message.kind == "choices":
         taps = [{"id": c.id, "title": c.title} for c in message.choices]
         return message.body or message.text or "", taps
+    text = {
+        "link": message.body or message.text,
+        "image": message.caption or "",
+        "location": "",
+        "contact": "",
+        "template": message.text,  # a template's words when it went free-form, else its card
+    }.get(message.kind, render(message))
     if message.buttons:
         titles = list(message.titles) or list(message.buttons)
         taps = [{"id": p, "title": t} for p, t in zip(message.buttons, titles, strict=False)]
-        return render(message), taps
-    return render(message), []
+        return text, taps
+    return text, []
 
 
 def timeline(runtime: Runtime, sender: str, clock: Clock | None = None) -> dict[str, Any]:
@@ -86,6 +116,7 @@ def timeline(runtime: Runtime, sender: str, clock: Clock | None = None) -> dict[
             messages.append({
                 "at": r["sent_at"] or r["created_at"], "from": "agent", "status": r["status"],
                 "text": text, "buttons": buttons, "id": r["channel_message_id"],
+                "card": card(out),
             })  # fmt: skip
         for r in conn.execute(select(tu).where(tu.c.conversation_id.in_(ids))).mappings():
             events.append({
@@ -96,6 +127,13 @@ def timeline(runtime: Runtime, sender: str, clock: Clock | None = None) -> dict[
                 "cost": float(r["cost_usd"]) if r["cost_usd"] is not None else None,
                 "error": r["error"],
             })  # fmt: skip
+        ev = t.events
+        for r in conn.execute(
+            select(ev.c.at, ev.c.data).where(ev.c.kind == "turn.quiet", ev.c.subject_id.in_(ids))
+        ).mappings():
+            data = r["data"] or {}
+            events.append({"at": r["at"], "kind": "quiet", "why": data.get("why"),
+                           "next": data.get("next")})  # fmt: skip
         pending = conn.execute(
             select(cv.c.follow_up_at, cv.c.follow_up_why)
             .where(cv.c.id.in_(ids), cv.c.follow_up_at.is_not(None))

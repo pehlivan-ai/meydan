@@ -32,6 +32,8 @@ log = logging.getLogger("meydan.runtime")
 # A turn sent something (its replies are in the outbox): subject_id is the conversation, data
 # {"turn_id", "replies", "follow_up"}. What should come next (meydan.timing) listens to it.
 REPLIED = "turn.replied"
+# A follow-up turn that sent nothing (meydan.agent.Quiet): {"turn_id", "why", "next"}.
+QUIET = "turn.quiet"
 
 
 def taken_over_now(t: RuntimeTables, conversation_id):
@@ -351,6 +353,13 @@ class Worker(_Part):
                     follow_up(conn, self.t, key, *ctx.look_again)
                 else:
                     drop_follow_up(conn, self.t, key)
+                if not replies and ctx.quiet is not None:  # what a console shows: why nothing
+                    nxt = ctx.look_again[0].isoformat() if ctx.look_again else None
+                    emit(
+                        conn, self.t, QUIET, key=str(ctx.turn_id), subject_id=key,
+                        channel=turn.channel,
+                        data={"turn_id": str(ctx.turn_id), "why": ctx.quiet, "next": nxt},
+                    )  # fmt: skip
                 write_turn(
                     conn, self.t, ctx, channel=turn.channel, started_at=started_at,
                     status="replied", messages_in=0, messages_out=len(replies),

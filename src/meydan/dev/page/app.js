@@ -37,6 +37,9 @@ function pretty(address) {
 function readHold(text) {
   if (!text) return null;
   if (text === "new") return { kind: "deciding", why: "" };
+  if (text.startsWith("new message came: ")) {  // meydan.timing.NEWER: a newer one decides
+    return { kind: "new message came", why: text.slice("new message came: ".length) };
+  }
   const m = text.match(/^([\w.]+)(?:, until [\d:]+)?: ([\s\S]*)$/);
   return m ? { kind: m[1], why: m[2] } : { kind: text, why: "" };
 }
@@ -82,13 +85,15 @@ function drawChat(d) {
     const li = el("li", `msg ${mine ? "me" : "them"}`);
     if (prev !== m.from) li.classList.add("first-of-run");
     if (m.status === "failed" || m.status === "dead") li.classList.add("failed");
-    li.append(document.createTextNode(text || (m.kind !== "text" ? `[${m.kind}]` : "")));
+    if (m.card) li.append(...drawn(m.card));
+    if (text || !m.card) li.append(document.createTextNode(text || (m.kind !== "text" ? `[${m.kind}]` : "")));
     const meta = el("span", "msg-meta", hhmm(m.at));
     if (mine) meta.append(el("span", `tick${m.seen ? " read" : ""}`, "✓✓"));
     else if (m.status !== "sent" && m.status !== "read" && m.status !== "delivered") {
       meta.append(document.createTextNode(` · ${m.status}`));
     }
     li.append(meta);
+    if (m.card && m.card.type === "link" && m.card.url) li.append(cta(m.card));
     list.append(li);
     if (m.buttons && m.buttons.length) {  // what they can tap, as WhatsApp shows it
       const row = el("li", "choices");
@@ -109,6 +114,51 @@ function drawChat(d) {
     list.append(t);
   }
   if (atEnd) list.scrollTop = list.scrollHeight;
+}
+
+// What a message shows beyond its text, as WhatsApp draws it (timeline.card): above the text a
+// touchpoint's or template's name, a picture, a pin or a contact card; a link's button below.
+function drawn(c) {
+  const out = [];
+  const tags = el("div", "card-tags");
+  if (c.touchpoint) tags.append(el("span", "chip", `touchpoint ${c.touchpoint}`));
+  if (c.type === "template") tags.append(el("span", "chip is-wait", `template ${c.template}`));
+  if (tags.childNodes.length) out.push(tags);
+  if (c.type === "image" && c.media) {
+    const img = el("img", "card-image");
+    img.src = `${base}/media/${encodeURIComponent(c.media)}`;
+    img.alt = "";
+    out.push(img);
+  }
+  if (c.type === "location") {
+    const box = el("a", "card-box");
+    box.href = `https://www.openstreetmap.org/?mlat=${c.lat}&mlon=${c.lng}#map=17/${c.lat}/${c.lng}`;
+    box.target = "_blank";
+    box.rel = "noopener";
+    box.append(el("strong", null, `📍 ${c.place || "Location"}`));
+    if (c.address) box.append(el("span", null, c.address));
+    out.push(box);
+  }
+  if (c.type === "contact") {
+    const box = el("div", "card-box");
+    box.append(el("strong", null, `👤 ${c.name || ""}`), el("span", null, c.phone || ""));
+    const about = [c.title, c.org].filter(Boolean).join(" · ");
+    if (about) box.append(el("span", null, about));
+    out.push(box);
+  }
+  if (c.type === "template") {
+    const params = Object.entries(c.params || {}).map(([k, v]) => `${k}: ${v}`);
+    if (params.length) out.push(el("div", "card-params", params.join("\n")));
+  }
+  return out;
+}
+function cta(c) {
+  const a = el("a", "card-cta", `↗ ${c.label}`);
+  a.href = c.url;
+  a.target = "_blank";
+  a.rel = "noopener";
+  a.title = c.url;
+  return a;
 }
 
 // --- The console --------------------------------------------------------------------------
@@ -170,6 +220,11 @@ function drawEvents(d) {
         why.append(hold.why);
         li.append(why);
       }
+    } else if (e.kind === "quiet") {
+      head.append(el("span", "chip is-wait", "stayed quiet"));
+      if (e.next) head.append(el("span", "num", `looks again ${hhmm(e.next)}`));
+      li.append(head);
+      if (e.why) li.append(el("div", "event-why", e.why));
     } else if (e.kind === "unsent") {
       head.append(el("span", "chip is-superseded", "not sent"), el("span", "event-text", e.text));
       li.append(head);

@@ -138,3 +138,40 @@ async def test_a_tap_reaches_the_app_as_the_choice_it_was_and_typing_shows_durin
     c.post("/dev/messages", json={"from": me, "text": "Yes, book it", "tapped": tap})
     await rt.work_once()
     assert seen["picked"] == "book:5"
+
+
+async def test_what_a_reply_shows_beyond_its_text_is_drawn_as_the_channel_draws_it(db):
+    """A link's button, a pin, a contact card, a template and the touchpoint a message says:
+    the page shows them, not a bracketed line."""
+
+    async def cards(turn: Turn):
+        link = Outbound.link_message("Your card", "Pay", "https://pay.example/o/x")
+        return [
+            link,
+            Outbound.location_message(41.0, 29.0, place="Court", address="Main st"),
+            Outbound.contact_message("Ada", "+15550000000", org="Club"),
+            Outbound.template_message("reminder", "en", day="Sat"),
+        ]
+
+    rt = runtime(db, cards, LocalChannel("whatsapp", out=io.StringIO()))
+    c = client(rt)
+    me = c.post("/dev/actors").json()["address"]
+    c.post("/dev/messages", json={"from": me, "text": "hi"})
+    await rt.work_once()
+    while await rt.send_once():
+        pass
+    shown = [m for m in c.get("/dev/timeline", params={"sender": me}).json()["messages"]
+             if m["from"] == "agent"]  # fmt: skip
+    link, pin, contact, template = shown
+    assert (link["text"], link["card"]["label"], link["card"]["url"]) == (
+        "Your card",
+        "Pay",
+        "https://pay.example/o/x",
+    )
+    assert (pin["card"]["place"], pin["card"]["lat"]) == ("Court", 41.0)
+    assert (contact["card"]["name"], contact["card"]["org"]) == ("Ada", "Club")
+    assert (template["card"]["template"], template["card"]["params"]) == (
+        "reminder",
+        {"day": "Sat"},
+    )
+    assert c.get("/dev/media/nope").status_code == 404

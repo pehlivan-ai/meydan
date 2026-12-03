@@ -113,6 +113,18 @@ def routes(runtime: Runtime, *, to: Address, clock: Clock | None = None) -> APIR
         """Move time ahead for this conversation: by `seconds`, or to its soonest wait."""
         return skip(runtime, s.sender, s.seconds, clock)
 
+    @router.get("/media/{key}")
+    def picture(key: str) -> Response:
+        """A picture an agent sent (meydan.media), to show it in the chat as the person sees it."""
+        from meydan import media  # noqa: PLC0415
+
+        with runtime.engine.connect() as conn:
+            try:
+                data, mime = media.load(conn, runtime.t, key)
+            except media.MediaMissingError as e:
+                raise HTTPException(404) from e
+        return Response(data, media_type=mime)
+
     @router.get("/{name}")  # last: the routes above come first
     def asset(name: str) -> Response:
         if name not in ASSETS:

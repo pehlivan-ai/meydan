@@ -6,6 +6,26 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-03
+Only the newest message is decided; what a reply carries, drawn in meydan.dev.
+### Changed
+- `meydan.timing`: when a message has a newer one after it, its decision is not asked for, and
+  one that comes back after a newer message arrived is not written: its hold is `NEWER` ("new
+  message came: ..."), and the newer message's decision, which reads every line, counts.
+  Messages of one delivery are ordered by id (they share a time). `settle_s` (default 0): wait
+  that long after a message before deciding, if fewer calls matter more than speed.
+- The follow-up turn's prompt (`meydan.agent`): one short, warm line when a step of theirs is
+  still open; `Quiet` only when nothing waits on them, or they were reminded since they last
+  wrote.
+### Added
+- `Timing(..., notes=)`: the app's notes after the decider's instructions (its people's
+  language: a word order where a sentence ends with its reason, say).
+- `turn.quiet` (`{turn_id, why, next}`) when a follow-up turn sends nothing
+  (`TurnContext.quiet`).
+- meydan.dev draws what a reply carries as the channel does: a link's button, a pin, a contact
+  card, a picture (`GET /dev/media/{key}`), a template's name and values, and the touchpoint it
+  says; a quiet look and a message decided with a newer one are named in the console.
+
 ## [0.78.0] - 2026-12-03
 Two replies to one question, stopped before they go.
 ### Added

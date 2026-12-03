@@ -24,6 +24,8 @@ class TurnContext:
     # A turn that looked again on its own and sent nothing may say when to look again
     # (meydan.agent.Quiet): the runtime sets that follow-up instead of dropping it.
     look_again: tuple[datetime, str] | None = None
+    # Why it sent nothing (meydan.agent.Quiet): the runtime states it as `turn.quiet`.
+    quiet: str | None = None
 
     @property
     def acted(self) -> bool:

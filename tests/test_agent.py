@@ -201,7 +201,7 @@ async def test_the_model_is_told_why_a_turn_runs_when_something_chose_its_time()
     looking = replace(a_turn("x"), messages=(), why="follow up (their_move): we offered a slot")
     assert reply.prompt(looking).startswith(
         "(No new message from them: you are looking at the conversation again on your own. "
-        "follow up (their_move): we offered a slot Write only if it helps them now;"
+        "follow up (their_move): we offered a slot When they still have a step to take"
     )
     held = replace(a_turn("and"), why="in_pieces, until 19:42: mid-sentence")
     assert reply.prompt(held) == (
@@ -234,5 +234,5 @@ async def test_looking_again_on_its_own_it_may_stay_quiet_and_say_when_to_look_a
     assert out == [] and any("Quiet" in n for n in offered[-1])
     at, why = ctx.look_again
     assert at - datetime.now(UTC) > LOOK_AGAIN_MIN - timedelta(seconds=5)
-    assert "they said they'd think" in why
+    assert "they said they'd think" in why and ctx.quiet == "they said they'd think"
     assert Quiet(why="x").look_again is None

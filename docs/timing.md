@@ -60,7 +60,14 @@ right. `meydan.dev` shows every wait and follow-up, and moves time ahead to see 
 | The person wrote (`message.ingested`) | answer now | hold their message, answer then | answer now, look again then | no turn: their message stays unanswered |
 | The agent wrote (`turn.replied`) | no follow-up | no follow-up | follow up then, if they don't write | no follow-up |
 
-A new message from the person decides again: it replaces the hold, and drops a follow-up. A
+A new message from the person decides again: it replaces the hold, and drops a follow-up.
+**Only the newest message is decided.** One thought often comes as pieces ("hi" "for doctors"
+"what's on"): when a message has a newer one after it, its decision is not asked for, and if the
+newer one comes while it is being decided, it is not written. Its hold says `NEWER` ("new message
+came: decided with it, both read together"): the state changed, and the newer message's decision,
+which reads every line, is the one that counts. Messages that come in one delivery share a time;
+their ids order them. `settle_s` (0) waits that long after a message before deciding, for fewer
+decider calls in a burst at the cost of every answer that much later. A
 follow-up turn has no new messages; `Turn.why` says why it runs (`meydan.agent` tells the model).
 At most `follow_ups` (1) follow-ups in a row without an answer. Every time is capped at `most`
 (24 h, WhatsApp's reply window).
@@ -123,6 +130,10 @@ are kept on the database's). In local development `meydan.dev` moves it ahead wi
 skips (`meydan.clock.Ahead`), so the agent reads the time it would be then.
 
 ## Deciders
+
+`Timing(..., notes=)`: the app's notes, after the instructions: what its people's language does
+that a model may misread (a word order where a sentence ends with its reason, words that end a
+sentence in one language and only begin one in another).
 
 `model_decider(model)` asks one model (Pydantic AI) with `INSTRUCTIONS` and the conversation's
 last lines, the seconds between them, and the time now. Any `async (Moment, decision) -> decision`
