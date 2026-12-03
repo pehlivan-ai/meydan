@@ -7,7 +7,12 @@ tables or APIs; the entry says how to upgrade).
 ## [Unreleased]
 
 ## [0.80.0] - 2026-12-03
-What the agent reads is what went: a pin reads as a pin, a card as a card.
+A location or contact card we sent reads as one in the transcript.
+
+Purpose: what an agent reads of a conversation and the conversation that took place should not
+drift apart, and closing that belongs in one shared piece of the framework, not in each app;
+what an agent may not read stays out of it (`recall`). This release closes one gap: the kind of
+what we sent.
 ### Changed
 - `transcript` (what an agent reads of the conversation): a location or contact card we sent is
   named by its kind, as an incoming one is: `[location] Place\nAddress`, `[contact] Name\n…`.
