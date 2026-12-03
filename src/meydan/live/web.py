@@ -16,8 +16,14 @@ only versions newer than what was loaded.
 
 Who may watch is said on every stream: `allow=` a rule, or `allow=anyone` for what is public on
 purpose. Checks that need the database go in the route's dependencies, before the stream starts.
+
+Operations can turn streams off without a deploy: with `MEYDAN_LIVE=off` a route that depends on
+`available` answers 503, and a browser's EventSource stops retrying (pages fall back to reading
+once). Browsers reconnect after a random 2-6 s, so a restart doesn't bring every tab back at once.
 """
 
+import os
+import random
 from collections.abc import AsyncIterator, Iterable
 from typing import Any
 
@@ -29,6 +35,17 @@ from meydan.live.events import READY, RESET, Event
 from meydan.live.fanout import Allow
 from meydan.live.hub import Hub
 from meydan.live.links import InvalidLinkError, Link, Links
+
+SWITCH = "MEYDAN_LIVE"  # "off": streams answer 503 (anything else, or unset: on)
+RETRY_MS = (2000, 6000)  # a browser waits a random time in this range before reconnecting
+
+
+def available() -> None:
+    """A dependency for stream routes: 503 while `MEYDAN_LIVE=off`. An EventSource that gets
+    anything but 200 stops retrying, so pages read once instead (read on each request: a restart
+    of the process applies a change)."""
+    if os.environ.get(SWITCH, "").strip().lower() == "off":
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Live is off.")
 
 
 def anyone(event: Event) -> bool:
@@ -59,7 +76,10 @@ async def events(
 ) -> AsyncIterator[ServerSentEvent]:
     """The stream for one watcher: `ready`, then events, with `reset` when some were missed.
     `allow` is required (a rule, or `anyone`). `latest`: a slow watcher gets only the newest
-    version per thing. `retry_ms`: how long a browser waits before reconnecting."""
+    version per thing. `retry_ms`: how long a browser waits before reconnecting (default: a random
+    2-6 s, so tabs don't all come back at the same moment)."""
+    if retry_ms is None:
+        retry_ms = random.randint(*RETRY_MS)
     hub = source if isinstance(source, Hub) else Hub.of(source)
     rule = None if allow is anyone else allow
     async with hub.subscribe(names, key=key, allow=rule, latest=latest, buffer=buffer) as sub:
@@ -81,4 +101,4 @@ def link(links: Links):
     return opened
 
 
-__all__ = ["anyone", "events", "frame", "link"]
+__all__ = ["RETRY_MS", "SWITCH", "anyone", "available", "events", "frame", "link"]

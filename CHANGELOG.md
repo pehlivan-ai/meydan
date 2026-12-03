@@ -6,6 +6,23 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-03
+Controls for meydan.live streams.
+### Added
+- `meydan.live.web.available`: a dependency for stream routes. You can stop all streams without a
+  deploy. Set `MEYDAN_LIVE=off` and restart. The routes then send 503, and a browser does not try
+  again. Pages read the data one time. `/observe/stream` uses it.
+### Changed
+- After a restart, browsers connect again at different times. `live.web.events` sends a random
+  `retry` of 2-6 s when you do not give `retry_ms`.
+### Docs
+- live.md shows how to use one stream for each browser (Web Locks and BroadcastChannel). It also
+  shows how to close the stream in a tab that is not visible, and what to do when there is no
+  stream. A test in Chrome ran this code.
+- live.md, operations: the limit of six connections on HTTP/1.1 for all tabs; HTTP/3 without
+  UDP 443; how to stop streams; uvicorn `--timeout-graceful-shutdown` and Caddy
+  `stream_close_delay` for restarts. conversations.md refers to it.
+
 ## [0.73.0] - 2026-12-03
 ### Added
 - `meydan.party`: `Parties.address(conn, seat_id, address, by=, name=None)`: an invited seat

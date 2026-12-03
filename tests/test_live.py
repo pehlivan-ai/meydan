@@ -391,7 +391,9 @@ def test_a_browser_hears_ready_then_events_and_a_link_watches_one_thing(engine):
         with client.stream("GET", f"/watch/{token}") as r:
             assert r.headers["content-type"].startswith("text/event-stream")
             it = frames(r.iter_lines())
-            assert next(it)["event"] == "ready"
+            ready = next(it)
+            assert ready["event"] == "ready"
+            assert web.RETRY_MS[0] <= int(ready["retry"]) <= web.RETRY_MS[1]  # spread out
             live.publish_now(engine, "order.status", {"status": "other"}, key="B2")
             live.publish_now(engine, "order.status", {"status": "ready"}, key="A1", version=4)
             got = next(it)
@@ -400,6 +402,28 @@ def test_a_browser_hears_ready_then_events_and_a_link_watches_one_thing(engine):
                 "key": "A1", "version": 4, "data": {"status": "ready"},
             }  # fmt: skip
             assert got["id"]
+
+
+def test_operations_turn_streams_off_and_the_browser_stops_retrying(engine, monkeypatch):
+    from fastapi import Depends, FastAPI
+    from fastapi.sse import EventSourceResponse
+    from fastapi.testclient import TestClient
+
+    from meydan.live import web
+
+    app = FastAPI()
+
+    @app.get("/stream", response_class=EventSourceResponse, dependencies=[Depends(web.available)])
+    async def stream():
+        async for e in web.events(engine, "order", allow=web.anyone):
+            yield e
+
+    with TestClient(app) as client:
+        monkeypatch.setenv(web.SWITCH, "off")
+        assert client.get("/stream").status_code == 503  # not 200: EventSource gives up
+        monkeypatch.setenv(web.SWITCH, "on")
+        with client.stream("GET", "/stream") as r:
+            assert r.status_code == 200
 
 
 def test_a_stream_must_say_who_may_watch():

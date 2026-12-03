@@ -89,6 +89,10 @@ while a thread is open               → POST presence {doing: viewing} every ~1
 Hold events that arrive while you read, then apply the ones newer than what you read
 ([meydan.live](live.md#the-watchers-contract) has the snippet).
 
+**One stream per browser, none in a hidden tab, read once without one.** See
+[a page in a browser](live.md#a-page-in-a-browser-what-keeps-it-light): many open tabs each
+holding a stream make every other request wait on HTTP/1.1.
+
 **Keep what is being typed.** A screen that redraws a thread on an event must carry over the
 compose box's text and focus, or a reply being written is lost when the person writes again.
 

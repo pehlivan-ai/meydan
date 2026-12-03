@@ -180,11 +180,57 @@ async def orders(person: Annotated[Principal, Depends(auth.signed_in)]):
         yield e
 ```
 
+Give every stream route `dependencies=[Depends(web.available)]`: operations can then turn streams
+off with `MEYDAN_LIVE=off` and a restart, no deploy (below).
+
 Each event arrives under its own name, as `{"key", "version", "data"}`, with its id. **Who may
 watch is said on every stream.** `allow=` is required: a rule, or `web.anyone` for what is
 public on purpose (a screen in a shop, a score board). Checks that need the database (is this
 person on the team, does this order exist) go in the route's dependencies, before the stream
 starts.
+
+### A page in a browser: what keeps it light
+
+A stream is a request that stays open. Three habits keep pages fast however many are open:
+
+- **One stream per browser, not per tab.** The tab that holds a lock opens the stream and passes
+  each event to the other tabs. When it closes, the browser hands the lock to the next tab, which
+  opens the stream and reads again on its `ready`.
+- **No stream in a hidden tab.** Close it when the tab is hidden, open it again when it is seen.
+  The new `ready` reads the state again, and that read is one someone made: they came back.
+- **Read once when there is no stream.** An EventSource that gets anything but 200 (a 401 after
+  the session ended, a 503 while live is off) stops. Read once and offer "refresh".
+
+```js
+// One stream per browser (Web Locks + BroadcastChannel), none while hidden.
+function follow(url, names, onEvent) {          // onEvent({ name, key, version, data } | "ready" | "reset")
+  const bc = new BroadcastChannel(url);
+  bc.onmessage = (m) => onEvent(m.data);         // what the leader heard
+  let source = null, release = null, waiting = null;
+  const open = () => {
+    if (source || waiting) return;
+    waiting = new AbortController();               // a hidden tab stops waiting for the lock
+    navigator.locks.request(url, { signal: waiting.signal }, () => new Promise((done) => {
+      waiting = null; release = done;              // the lock is held until done()
+      source = new EventSource(url);
+      const pass = (e) => { onEvent(e); bc.postMessage(e); };
+      source.addEventListener("ready", () => pass("ready"));
+      source.addEventListener("reset", () => pass("reset"));
+      for (const n of names) source.addEventListener(n, (m) => pass({ name: n, ...JSON.parse(m.data) }));
+      source.onerror = () => { if (source.readyState === EventSource.CLOSED) close(); };
+    })).catch(() => {});                           // aborted while waiting
+  };
+  const close = () => {
+    waiting?.abort(); waiting = null;
+    source?.close(); source = null; release?.(); release = null;
+  };
+  document.addEventListener("visibilitychange", () => (document.hidden ? close() : open()));
+  if (!document.hidden) open();
+}
+```
+
+A tab that isn't the leader still needs its own state: it reads on load, and on each `ready` or
+`reset` the leader passes on.
 
 ### Links: watching one thing without a session
 
@@ -262,8 +308,17 @@ or drive a `Hub` with a transport of your own.
   (it held events back to fill its buffer). nginx honours the
   `X-Accel-Buffering: no` that FastAPI sets. Keep idle timeouts above 15 s (the keep-alive).
   `ready` is sent first, so a stream that never shows `ready` is being held by something between.
-- **HTTP/2**: over HTTP/1.1, browsers allow only 6 connections per host, open streams included.
-  Serve over HTTP/2 (any TLS proxy does) so several tabs don't starve each other.
+- **HTTP/2**: over HTTP/1.1, browsers allow only 6 connections per host, across all tabs, open
+  streams included ("won't fix" in Chrome and Firefox). Serve over HTTP/2 (any TLS proxy does),
+  and keep one stream per browser anyway: something between (a VPN, a corporate proxy) can bring
+  a browser back to HTTP/1.1. If your proxy offers HTTP/3, open UDP 443 too, or turn it off
+  (Caddy: `servers { protocols h1 h2 }`): a browser told about HTTP/3 it can't reach loses time.
+- **Turning it off**: `MEYDAN_LIVE=off` and a restart make every route that depends on
+  `web.available` answer 503. Browsers stop retrying and pages read once, as before live.
+- **Restarts and deploys**: an open stream keeps a request running, so a server waits for it on
+  shutdown. Give uvicorn `--timeout-graceful-shutdown 5`: streams end, and browsers come back to
+  the new process. They wait a random 2-6 s (`retry`), so they don't arrive all at once. Caddy's
+  `stream_close_delay` does the same for its own config reloads.
 - **Connections**: one Postgres connection per process that serves watchers, however many
   watchers it has. Publishing uses the caller's connection.
 - **Load**: at commit, Postgres takes a lock to keep notifications in commit order, which
@@ -288,7 +343,6 @@ or drive a `Hub` with a transport of your own.
 
 ## Not here yet
 
-Presence (who is watching, who is writing), conversations as live data (a message's ticks, a
-takeover; `meydan.conversations`), subscriptions that tell a person on their channel when
+Subscriptions that tell a person on their channel when
 something happens (a stored subscription joined with events), waking the bus at once instead of
 polling, and recovering missed events from history. Each will be its own release.

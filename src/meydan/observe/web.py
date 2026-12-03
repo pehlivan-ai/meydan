@@ -53,7 +53,9 @@ def routes(auth: Auth, visibility: Visibility = NEED_TO_KNOW, media_store=None) 
         """Turns, cost, latency and delivery health over the last hours."""
         return read(query.overview, person, hours)
 
-    @router.get("/stream", response_class=EventSourceResponse)
+    @router.get(
+        "/stream", response_class=EventSourceResponse, dependencies=[Depends(live_web.available)]
+    )
     async def stream(person: signed_in):
         """Every change of a conversation this reader may see, as it happens (meydan.conversations:
         `ready`, then `conversation.*` events with ids and statuses, `reset` to read again)."""
