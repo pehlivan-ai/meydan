@@ -18,7 +18,8 @@ The conversation part: a team's conversations, headless.
   on the app's elements. Routes where the app mounted them, texts from the app (English when
   none), the open conversation the part's or the app's (`selected`/`onSelect`).
 - `scripts/visual-types.sh`: meydan.visual's `.d.ts` are generated from the JSDoc in its `.js`
-  files and checked in CI, with TypeScript's strict checks on the JavaScript.
+  files (`write`), and TypeScript's strict checks run on the JavaScript. Run by hand: meydan.visual
+  is experimental and changes often, so it is not part of CI.
 ### Changed
 - meydan.visual names no UI kit.
 

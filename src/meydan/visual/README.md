@@ -65,5 +65,6 @@ c.subscribe(() => { const a = c.connect(); spread(threadElement, a.thread()); /*
 c.start();
 ```
 
-Types: the `.d.ts` files are generated from the JSDoc in the `.js` files and checked in CI
-(`scripts/visual-types.sh`); TypeScript's strict checks run on the JavaScript itself.
+Types: the `.d.ts` files are generated from the JSDoc in the `.js` files, and TypeScript's strict
+checks run on the JavaScript itself: `scripts/visual-types.sh` (check) or `… write` (update). Run
+by hand; this is experimental and changes often, so it isn't part of CI.

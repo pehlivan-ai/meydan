@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # meydan.visual's types: its .js files are checked strictly (TypeScript's checkJs) and their .d.ts
-# come from the JSDoc in them. `check` (CI) fails when a committed .d.ts differs from what the
-# JSDoc gives; `write` updates them. Needs Node only here, never for those who use meydan.
+# come from the JSDoc in them. `check` fails when a committed .d.ts differs from what the JSDoc
+# gives; `write` updates them. Run by hand (experimental, not CI). Needs Node only here.
 set -euo pipefail
 cd "$(dirname "$0")/../src/meydan/visual"
 out="$(mktemp -d)"

@@ -1,5 +1,5 @@
 {
-  "//": "Types for meydan.visual: the .js files are checked strictly and their .d.ts generated from JSDoc (CI fails if a committed .d.ts differs). Run: scripts/visual-types.sh (check) or scripts/visual-types.sh write",
+  "//": "Types for meydan.visual: the .js files are checked strictly and their .d.ts generated from JSDoc; run by hand (not CI). Run: scripts/visual-types.sh (check) or scripts/visual-types.sh write",
   "compilerOptions": {
     "allowJs": true,
     "checkJs": true,
