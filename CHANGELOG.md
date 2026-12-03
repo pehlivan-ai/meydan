@@ -6,6 +6,14 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-03
+### Added
+- `meydan.party`: `Parties.address(conn, seat_id, address, by=, name=None)`: an invited seat
+  gets where it may be reached after the invitation (made with a name only, the number given
+  later) or a corrected one. Same seat, code and time (a code passed on still works); an ask
+  waiting at a replaced address is cancelled; fact `seat.addressed` (data also `by`). The same
+  address again states nothing; SeatError "closed" unless the seat is invited.
+
 ## [0.72.0] - 2026-12-02
 ### Added
 - **`meydan.conversations`** (docs/conversations.md), experimental: the core every app's console

@@ -98,6 +98,41 @@ def test_a_party_starts_with_its_creator_and_invites_count_against_its_ceiling(w
     assert facts(rt, "seat.invited") == [seat.id]
 
 
+def test_an_invited_seat_gets_its_address_later_and_keeps_its_code(world):
+    """Invited with a name only, the number given in the next message: the same seat (its code
+    still works), the number set, one fact; the same number again states none; an ask waiting at
+    a number replaced is cancelled; a seat no longer invited refuses."""
+    rt, parties, _ = world
+    host, guest = actor(rt), actor(rt)
+    with rt.engine.begin() as c:
+        party, _ = parties.create(c, "demo.duo", subject="match:2", by=host)
+        seat = parties.invite(c, party.id, by=host, name="Guest")
+    assert seat.address is None
+    with rt.engine.begin() as c:
+        moved = parties.address(c, seat.id, Address("tel", OTHER_PHONE), by=host)
+        asked = parties.ask(
+            c, rt, seat.id, channel="whatsapp", endpoint=ENDPOINT,
+            message=lambda b: Outbound.template_message(
+                "duo_invite", "en", buttons=(b["accept"], b["decline"])
+            ),
+        )  # fmt: skip
+    assert (moved.id, moved.code) == (seat.id, seat.code)
+    assert moved.address == Address("tel", OTHER_PHONE)
+    with rt.engine.begin() as c:
+        again = parties.address(c, seat.id, Address("tel", GUEST_PHONE), by=host, name="G. Uest")
+        parties.address(c, seat.id, Address("tel", GUEST_PHONE), by=host)
+    assert (again.address.value, again.name) == (GUEST_PHONE, "G. Uest")
+    assert facts(rt, "seat.addressed") == [seat.id, seat.id]
+    e = rt.t.expectations
+    with rt.engine.connect() as c:
+        assert c.scalar(select(e.c.state).where(e.c.id == asked.id)) == "cancelled"
+    with rt.engine.begin() as c:
+        assert parties.redeem(c, seat.code, guest).seat.state == pt.SeatState.ACCEPTED
+    with rt.engine.begin() as c, pytest.raises(pt.SeatError) as err:
+        parties.address(c, seat.id, Address("tel", OTHER_PHONE), by=host)
+    assert err.value.reason == "closed"
+
+
 def test_the_code_door_takes_the_seat_once_and_confirms_the_party(world):
     rt, parties, duo = world
     host, guest, other = actor(rt), actor(rt), actor(rt)

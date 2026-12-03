@@ -438,6 +438,37 @@ class Parties:
         self._emit(conn, "seat.invited", party, seat, None)
         return seat
 
+    def address(self, conn: Connection, seat_id: uuid.UUID, address: Address, *,
+                by: uuid.UUID, name: str | None = None) -> Seat:  # fmt: skip
+        """Where an invited seat may be reached, given after the invitation (it was made with a
+        name only, the number came later) or corrected. The seat, its code and its time stay:
+        a code already passed on still works. An ask still waiting at the old address is
+        cancelled; fact `seat.addressed` (the app sends the invitation there, as on
+        `seat.invited`). The same address again changes nothing and states no fact. Who may do
+        it is the app's rule (the inviter, an organizer); `by` goes in the fact. SeatError
+        "closed" unless the seat is still invited."""
+        seat = self._locked(conn, seat_id)
+        if seat.state != SeatState.INVITED:
+            raise SeatError("closed", seat)
+        if seat.address == address and (name is None or name == seat.name):
+            return seat
+        if seat.address is not None and seat.address != address:
+            self._close_asks(conn, seat.id)
+        values: dict[str, Any] = {"address_scheme": address.scheme, "address_value": address.value}
+        if name is not None:
+            values["name"] = name
+        self._set(conn, seat.id, **values)
+        moved = self.seat(conn, seat.id)
+        assert moved is not None
+        party = self.party(conn, moved.party_id)
+        assert party is not None
+        emit(
+            conn, self.t, "seat.addressed", subject_id=moved.id,
+            data={"party_id": str(party.id), "kind": party.kind, "subject": party.subject,
+                  "door": None, "role": moved.role, "by": str(by)},
+        )  # fmt: skip
+        return moved
+
     def assign(self, conn: Connection, party_id: uuid.UUID, actor_id: uuid.UUID, *,
                by: uuid.UUID, role: str = "guest") -> Outcome:  # fmt: skip
         """Door "assigned": put someone straight into a seat, by someone who arranges it (an

@@ -83,8 +83,14 @@ per subject still hold; the kind's `on_accepted` runs as for any other door.
 
 In the change's transaction (meydan.bus), `subject_id` the seat's id (the party's for
 `party.confirmed`), data `{party_id, kind, subject, door, role}`: `seat.invited`, `seat.accepted`,
-`seat.declined`, `seat.expired`, `seat.left`, `party.confirmed`. Apps subscribe to send the
-invitation (`seat.invited` -> `ask` or `ask_in`) and to tell the inviter.
+`seat.declined`, `seat.expired`, `seat.left`, `seat.addressed`, `party.confirmed`. Apps subscribe to
+send the invitation (`seat.invited` -> `ask` or `ask_in`) and to tell the inviter.
+
+An invitation made with a name only gets its address later with `address(conn, seat_id, address,
+by=, name=None)` ("Sam", then their number in the next message): the same seat, code and time, so a
+code already passed on still works; an ask waiting at a replaced address is cancelled; the fact
+`seat.addressed` (data also `by`) is where the app sends the invitation, as on `seat.invited`.
+The same address again states nothing. Only an invited seat (SeatError "closed").
 
 ## Tables
 
