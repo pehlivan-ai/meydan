@@ -20,7 +20,7 @@ app.include_router(operator_routes(auth, runtime, labels=my_labels), prefix="/op
 | `POST /operator/conversations/{id}/read` | this reader has seen everything so far; the person writing sees "seen" for what was unread (`conversation.read`, the only "seen" during a takeover) |
 | `POST /operator/conversations/{id}/takeover {minutes?}` | take it over: the agent does not answer until it ends or is handed back |
 | `POST /operator/conversations/{id}/handback` | hand it back to the agent |
-| `POST /operator/conversations/{id}/messages {text, name?}` | write as yourself (`author="staff"`); takes it over for 30 minutes; audited (`operator:send`, since v0.72.0) |
+| `POST /operator/conversations/{id}/messages {text, name?, seen?}` | write as yourself (`author="staff"`); takes it over for 30 minutes; audited (`operator:send`, since v0.72.0). `seen`: the last line you saw (`in:<id>` / `out:<id>`); if the agent or someone on the team answered after it, 409 `{reason: "answered_meanwhile", line, author, name}` and nothing is sent: show it, then send again without `seen` ("send anyway"), edit or give up (since v0.78.0) |
 
 Reads need `ops` and `conversations:read:all`; writes also `operator:write`.
 

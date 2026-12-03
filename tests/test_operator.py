@@ -150,6 +150,29 @@ async def test_staff_write_as_themselves_and_take_it_over(world):
     assert (by, name) == (ada, "Ada")
 
 
+async def test_a_reply_that_went_after_what_the_writer_saw_stops_their_send(world):
+    rt, _, conv = world  # Anna wrote "hello", the agent answered "re: hello"
+    i, o = rt.t.inbox, rt.t.outbox
+    with rt.engine.connect() as c:
+        hello = f"in:{c.scalar(select(i.c.id))}"
+        reply = f"out:{c.scalar(select(o.c.id).where(o.c.author == 'agent'))}"
+    with rt.engine.begin() as c:
+        ada = operator.staff_actor(c, rt.t, "crm:user/7", "Ada")
+        bob = operator.staff_actor(c, rt.t, "crm:user/8", "Bob")
+        with pytest.raises(operator.AnsweredMeanwhileError) as e:  # Ada began before the reply
+            operator.send(c, rt, conv, "Hi Anna!", ada, seen=hello)
+        assert (e.value.answered.line, e.value.answered.author) == (reply, "agent")
+        operator.send(c, rt, conv, "Bob here.", bob, seen=reply)  # Bob saw the reply: it goes
+    with rt.engine.begin() as c:
+        with pytest.raises(operator.AnsweredMeanwhileError) as e:  # Ada still saw only the reply
+            operator.send(c, rt, conv, "Hi Anna!", ada, seen=reply)
+        assert (e.value.answered.author, e.value.answered.name) == ("staff", "Bob")
+        operator.send(c, rt, conv, "Hi Anna!", ada)  # "send anyway": no `seen`
+        with pytest.raises(ValueError, match="no line"):
+            operator.answered_since(c, rt.t, conv, f"in:{uuid.uuid4()}")
+    assert [text for _, text in outs(rt, conv)][-2:] == ["Bob here.", "Hi Anna!"]
+
+
 async def test_a_closed_window_refuses_free_text(world):
     rt, _, conv = world
     i = rt.t.inbox
@@ -189,7 +212,16 @@ async def test_http_operator_with_a_service_key(world):
     assert (
         client.post(path, json=msg_, headers=as_ada(reader)).status_code == 403
     )  # no operator:write
-    sent = client.post(path, json=msg_, headers=as_ada(writer))
+    i = rt.t.inbox
+    with rt.engine.connect() as c:
+        hello = f"in:{c.scalar(select(i.c.id))}"  # Ada saw only Anna's message, not the reply
+    stopped = client.post(path, json={**msg_, "seen": hello}, headers=as_ada(writer))
+    assert stopped.status_code == 409
+    assert stopped.json()["detail"]["reason"] == "answered_meanwhile"
+    assert stopped.json()["detail"]["author"] == "agent"
+    bad = client.post(path, json={**msg_, "seen": "in:nope"}, headers=as_ada(writer))
+    assert bad.status_code == 422
+    sent = client.post(path, json=msg_, headers=as_ada(writer))  # anyway: no `seen`
     assert sent.status_code == 200 and sent.json()["taken_until"] is not None
     row = client.get("/operator/conversations", headers=as_ada(writer)).json()[0]
     assert row["taken_over"] and row["taken_by"] == "crm:user/7"

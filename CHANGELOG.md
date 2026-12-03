@@ -6,6 +6,15 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-03
+Two replies to one question, stopped before they go.
+### Added
+- `operator.send(..., seen=)` and `POST /operator/conversations/{id}/messages {seen}`: the last
+  line the writer saw. If the agent or someone on the team answered after it, nothing is sent:
+  `AnsweredMeanwhileError` / 409 `{reason: "answered_meanwhile", line, author, name}`. The app
+  shows it, then sends again without `seen`, edits or gives up. Optional: without `seen` it
+  sends as before. `operator.answered_since(conn, t, conversation_id, seen)`.
+
 ## [0.77.0] - 2026-12-03
 Presence: who is at a thing now, for any thing.
 ### Added

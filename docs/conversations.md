@@ -36,7 +36,7 @@ An app may serve only some of the operator's parts and keep the rest its own way
 | the compose box: may I write, is the reply window open (until when), who has it, who on the team wrote here | `GET /operator/conversations/{id}/desk` | `ops`, `conversations:read:all` |
 | mark it read for this reader (the person writing then sees "seen") | `POST /operator/conversations/{id}/read` | same |
 | take it over (the agent stays quiet), hand it back | `POST /operator/conversations/{id}/takeover`, `/handback` | + `operator:write` |
-| write as yourself (audited: `operator:send`) | `POST /operator/conversations/{id}/messages` | + `operator:write` |
+| write as yourself (audited: `operator:send`); with `seen`, stopped if someone answered after what you saw (two replies to one question) | `POST /operator/conversations/{id}/messages` | + `operator:write` |
 | everything above, live | `GET /observe/stream` | signed in (filtered, below) |
 | who on the team is looking or writing (say it: `{connection, doing}`, on change only) | `POST /operator/conversations/{id}/presence` | `ops`, `conversations:read:all` |
 | what each person may see (text, addresses, costs, agent details) | [visibility](visibility.md) | applied inside every part |

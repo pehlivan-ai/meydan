@@ -45,6 +45,69 @@ class NotFoundError(Exception):
     """No such conversation, or no message from them to answer."""
 
 
+@dataclass(frozen=True)
+class Answered:
+    """A reply that went after what the writer saw: by the agent, or by someone on the team."""
+
+    line: str  # "out:<id>", the thread's line id
+    author: str  # "agent" or "staff"
+    by: uuid.UUID | None  # the team member (staff), when known
+    name: str | None  # their name
+
+
+class AnsweredMeanwhileError(Exception):
+    """Someone answered after what the writer saw (`seen`): show it, then let them send anyway
+    (without `seen`), edit or give up. Two replies to one question is what this prevents."""
+
+    def __init__(self, answered: Answered):
+        super().__init__(f"answered meanwhile ({answered.author})")
+        self.answered = answered
+
+
+GONE = ("cancelled", "superseded", "failed", "dead")  # replies that never reached them
+
+
+def answered_since(
+    conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID, seen: str
+) -> Answered | None:
+    """The first reply (the agent's or the team's) queued after the line `seen` ("in:<id>" or
+    "out:<id>", as the thread shows it). ValueError: not a line of this conversation."""
+    kind, _, raw = seen.partition(":")
+    try:
+        line_id = uuid.UUID(raw)
+    except ValueError as e:
+        raise ValueError(f"not a line: {seen!r}") from e
+    i, o = t.inbox, t.outbox
+    if kind == "in":
+        at = conn.scalar(
+            select(i.c.received_at).where(i.c.id == line_id, i.c.conversation_id == conversation_id)
+        )
+    elif kind == "out":
+        at = conn.scalar(
+            select(o.c.created_at).where(o.c.id == line_id, o.c.conversation_id == conversation_id)
+        )
+    else:
+        at = None
+    if at is None:
+        raise ValueError(f"no line {seen!r} in this conversation")
+    row = conn.execute(
+        select(o.c.id, o.c.author, o.c.author_actor_id, t.actors.c.name)
+        .outerjoin(t.actors, t.actors.c.id == o.c.author_actor_id)
+        .where(
+            o.c.conversation_id == conversation_id,
+            o.c.created_at > at,
+            o.c.id != line_id,
+            o.c.author.in_(("agent", "staff")),
+            o.c.status.not_in(GONE),
+        )
+        .order_by(o.c.created_at)
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    return Answered(f"out:{row.id}", row.author, row.author_actor_id, row.name)
+
+
 STAFF_READ = "conversation.read"  # a person on the team read it (meydan.bus)
 
 
@@ -322,8 +385,13 @@ def send(
     *,
     take_over_for: timedelta | None = timedelta(minutes=30),
     taken_by: str | None = None,
+    seen: str | None = None,
 ) -> uuid.UUID:
     """A person on the team writes `text` in a conversation, as themselves (`by`, an actor).
+
+    `seen`: the last line they saw ("in:<id>" / "out:<id>"). If the agent or someone on the team
+    answered after it, AnsweredMeanwhileError (nothing is sent): they look first. Without `seen`
+    it is sent as it is (an app that doesn't want the check, or "send anyway").
 
     It goes to whoever wrote last, from the endpoint they wrote to, queued like any message (paced,
     retried, its delivery recorded). Writing takes it over for `take_over_for` (None: not),
@@ -339,6 +407,10 @@ def send(
     ).first()
     if last is None:
         raise NotFoundError("no message from them in this conversation")
+    if seen is not None:
+        answered = answered_since(conn, t, conversation_id, seen)
+        if answered is not None:
+            raise AnsweredMeanwhileError(answered)
     w = window(conn, runtime, conversation_id)
     if w is not None and not w.open:
         span = runtime.rules.of(w.channel).reply_window

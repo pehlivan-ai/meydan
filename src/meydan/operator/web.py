@@ -73,6 +73,9 @@ class MessageRequest(BaseModel):
     name: str | None = Field(
         default=None, max_length=255
     )  # who is writing, as their team calls them
+    # The last line they saw ("in:<id>" / "out:<id>"): if someone answered after it, 409
+    # answered_meanwhile and nothing is sent. Leave it out to send anyway.
+    seen: str | None = Field(default=None, max_length=80)
 
 
 class PresenceRequest(BaseModel):
@@ -261,7 +264,7 @@ def routes(
             )
             turn = operator.send(
                 conn, runtime, conversation_id, body.text, by,
-                take_over_for=take_over_after_writing, taken_by=reader(person),
+                take_over_for=take_over_after_writing, taken_by=reader(person), seen=body.seen,
             )  # fmt: skip
             audited(conn, person, "operator:send", conversation_id)  # who wrote, never what
             h = operator.takeover_of(conn, t, conversation_id)
@@ -273,6 +276,14 @@ def routes(
             raise HTTPException(status.HTTP_404_NOT_FOUND, str(e)) from e
         except operator.WindowClosedError as e:
             raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
+        except operator.AnsweredMeanwhileError as e:
+            a = e.answered
+            raise HTTPException(status.HTTP_409_CONFLICT, {
+                "reason": "answered_meanwhile", "line": a.line, "author": a.author,
+                "name": a.name,
+            }) from e  # fmt: skip
+        except ValueError as e:  # `seen` isn't a line of this conversation
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from e
 
     served = {PARTS[part] for part in chosen}
     router.routes = [r for r in router.routes if getattr(r, "name", None) in served]
