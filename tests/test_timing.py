@@ -16,17 +16,29 @@ from meydan.observe import acted
 from meydan.rules import DEFAULT
 from meydan.runtime import Runtime, RuntimeConfig, Turn
 from meydan.timing import (
-    Decision,
     Kind,
     Line,
     Moment,
     Send,
     Timing,
-    Wait,
     describe,
     duration,
+    follow_up_after,
     kinds,
+    no_answer,
+    reply_after,
 )
+
+# The tests' ways to wait: docs/timing.md's example and a no_answer.
+WAITS = [
+    reply_after("opening", "30s", "only a greeting"),
+    reply_after("fixing", "20s", "a typo"),
+    reply_after("in_pieces", "2m", "in pieces"),
+    follow_up_after("their_move", "1h", "the next step is theirs"),
+    follow_up_after("named_time", "1h", "they named a time"),
+    no_answer("nothing", "a thanks"),
+]
+DECISION = Timing("test", WAITS).decision
 
 turns: list[Turn] = []
 
@@ -39,11 +51,13 @@ async def echo(turn: Turn):
 
 
 def send(reason="done"):
-    return Decision(reason=reason, next=Send(action="send"))
+    return DECISION(reason=reason, next=Send(action="send"))
 
 
 def wait(kind, reason="", until=None):
-    return Decision(reason=reason, next=Wait(action="wait", kind=kind, until=until))
+    return DECISION.model_validate(
+        {"reason": reason, "next": {"action": "wait", "kind": kind, "until": until}}
+    )
 
 
 def by_last_line(asked: list[Moment] | None = None):
@@ -64,10 +78,10 @@ def by_last_line(asked: list[Moment] | None = None):
     return decide
 
 
-def setup(db, decide, rules=None, **timing) -> Runtime:
+def setup(db, decide, rules=None, **options) -> Runtime:
     turns.clear()
     engine, tables = db
-    timed = Timing(decide, timeout_s=0.5, tz="Europe/Istanbul", **timing)
+    timed = Timing(decide, WAITS, timeout_s=0.5, tz="Europe/Istanbul", **options)
     cfg = RuntimeConfig(debounce_s=0, chars_per_second=1e9, presence="instant", retry_wait_s=0)
     return Runtime(engine, tables, FakeChannel(), echo, cfg, rules=rules, timing=timed)
 
@@ -124,6 +138,20 @@ async def test_nothing_to_answer_opens_no_turn(db):
     receive(rt, [msg("w1", "thanks", T0)])
     await step(rt)
     assert sent(rt) == [] and turns == []
+
+
+async def test_after_the_agent_wrote_only_a_kind_whose_next_step_is_theirs_looks_again(db):
+    async def still_writing(moment: Moment, decision):
+        if moment.lines[-1].who == "agent":
+            return wait("opening", "a greeting")  # a "still writing" kind: no follow-up here
+        return send("a question")
+
+    rt = setup(db, still_writing)
+    receive(rt, [msg("w1", "court 5?", T0)])
+    await step(rt)
+    assert sent(rt) == ["got: court 5?"]
+    _, at, why = conversation(rt)
+    assert at is None and why is None
 
 
 async def test_when_the_next_step_is_theirs_the_agent_answers_now_and_looks_again_then(db):
@@ -239,7 +267,7 @@ async def test_a_channel_whose_messages_are_whole_is_not_asked(db):
 
 
 async def test_the_decision_carries_its_times_and_is_checked():
-    assert kinds(Decision) == {
+    assert Timing("test", WAITS).kinds == {
         "opening": Kind(timedelta(seconds=30), follow_up=False),
         "fixing": Kind(timedelta(seconds=20), follow_up=False),
         "in_pieces": Kind(timedelta(minutes=2), follow_up=False),
@@ -247,10 +275,12 @@ async def test_the_decision_carries_its_times_and_is_checked():
         "named_time": Kind(timedelta(hours=1), follow_up=True),
         "nothing": Kind(None, follow_up=False),
     }
-    schema = Decision.model_json_schema()
+    schema = DECISION.model_json_schema()
     assert list(schema["properties"]) == ["reason", "next"]  # the reason is written first
     options = schema["$defs"]["Wait"]["properties"]["kind"]["anyOf"]
-    assert {"const": "fixing", "reply_after": "20s"}.items() <= options[1].items()
+    assert {"const": "fixing", "reply_after": "20s", "description": "a typo"}.items() <= options[
+        1
+    ].items()
     assert duration("1h30m") == timedelta(minutes=90)
     with pytest.raises(ValueError, match="not a reply_after"):
         duration("2 minutes")
@@ -289,30 +319,54 @@ async def test_the_model_reads_the_lines_whose_they_are_and_the_time():
     assert m.last_from == "agent"
 
 
-async def test_one_line_sets_it_up_and_one_knob_scales_every_wait():
-    t = Timing("test")  # a model's name: its decider is made from it
+async def test_there_is_no_default_and_one_knob_scales_every_wait():
+    for nothing in (None, []):
+        with pytest.raises(TypeError, match="ways to wait"):
+            Timing("test", nothing)  # the app says which ways it waits
+    t = Timing("test", WAITS)  # a model's name: its decider is made from it
     assert callable(t.decide) and t.kinds["opening"].after == timedelta(seconds=30)
-    patient = Timing("test", patience="patient")
+    patient = Timing("test", WAITS, patience="patient")
     assert patient.kinds["in_pieces"].after == timedelta(minutes=4)
     assert patient.kinds["their_move"].after == timedelta(hours=2)
-    assert Timing("test", patience="quick").kinds["fixing"].after == timedelta(seconds=10)
+    assert Timing("test", WAITS, patience="quick").kinds["fixing"].after == timedelta(seconds=10)
     assert patient.kinds["nothing"].after is None
     with pytest.raises(ValueError, match="patience"):
-        Timing("test", patience="eager")  # type: ignore[arg-type]
+        Timing("test", WAITS, patience="eager")  # type: ignore[arg-type]
+
+
+async def test_an_app_writes_its_own_ways_to_wait_in_plain_words():
+    mine = Timing("test", [
+        reply_after("pieces", "90s", "they are still writing"),
+        follow_up_after("asked", "3h", "we asked them something"),
+    ] + [no_answer("done", "the conversation is over")])  # fmt: skip
+    assert mine.kinds == {
+        "pieces": Kind(timedelta(seconds=90), follow_up=False),
+        "asked": Kind(timedelta(hours=3), follow_up=True),
+        "done": Kind(None, follow_up=False),
+    }
+    d = mine.decision
+    assert d.model_validate({"reason": "x", "next": {"action": "wait", "kind": "asked"}})
+    with pytest.raises(ValueError):  # the model can only choose what the app declared
+        d.model_validate({"reason": "x", "next": {"action": "wait", "kind": "opening"}})
+    assert "fixing" not in Timing("test", [w for w in WAITS if w.name != "fixing"]).kinds
+    with pytest.raises(ValueError, match="not a reply_after"):
+        Timing("test", [reply_after("soon", "later", "x")])
+    with pytest.raises(ValueError, match="its own name"):
+        Timing("test", [no_answer("x", "a"), no_answer("x", "b")])
 
 
 async def test_operations_set_it_from_the_environment(monkeypatch):
     for name in ("TIMING", "TIMING_PATIENCE", "TIMING_FOLLOW_UPS"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir("/")  # no .env here
-    t = Timing.from_env("test", timeout_s=3)
+    t = Timing.from_env("test", WAITS, timeout_s=3)
     assert (t.patience, t.follow_ups, t.timeout_s) == ("normal", 1, 3)
     monkeypatch.setenv("TIMING", "off")
-    assert Timing.from_env("test") is None
+    assert Timing.from_env("test", WAITS) is None
     monkeypatch.setenv("TIMING", "on")
     monkeypatch.setenv("TIMING_PATIENCE", "patient")
     monkeypatch.setenv("TIMING_FOLLOW_UPS", "0")
-    t = Timing.from_env("test", follow_ups=3)  # what operations set comes first
+    t = Timing.from_env("test", WAITS, follow_ups=3)  # what operations set comes first
     assert (t.patience, t.follow_ups) == ("patient", 0)
 
 

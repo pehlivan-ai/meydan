@@ -1,28 +1,36 @@
 """Timing: after each message, send now or wait, until when, and why (extras `runtime`; the
 model decider needs `agent`).
 
-    from meydan.timing import Timing
+    from meydan.timing import Timing, follow_up_after, reply_after
+    waits = [                                                   # the app's ways to wait
+        reply_after("opening", "30s", "only a greeting, no question yet"),
+        reply_after("in_pieces", "2m", "one thought sent as short pieces"),
+        follow_up_after("their_move", "1h", "the next step is theirs"),
+    ]
+    Runtime(..., timing=Timing(model, waits))
+    Timing(model, waits, patience="patient", follow_ups=0)     # one knob each
+    Timing.from_env(model, waits)  # TIMING=off, TIMING_PATIENCE, TIMING_FOLLOW_UPS
 
-    Runtime(engine, tables, channel, handler, timing=Timing(model))        # the defaults
-    Timing(model, patience="patient", follow_ups=0)                         # one knob each
-    Runtime(..., timing=Timing.from_env(model))  # TIMING=off, TIMING_PATIENCE, TIMING_FOLLOW_UPS
+meydan gives the parts (`reply_after`, `follow_up_after`, `no_answer`) and suggests no set: which
+ways to wait an app has, and how it describes them, are the app's.
 
 The same decision runs when the person writes and when the agent has written:
-
 - They wrote: `send` answers now. `wait` of a kind with `reply_after` (they are still writing)
   holds their message until then and the turn answers it then (`meydan.runtime.hold`); a kind
   with `follow_up_after` (the next step is theirs) answers now and looks again then, or at the
   time they named (`meydan.runtime.follow_up`). A new message from them decides again. A kind
-  with no time (`nothing`) opens no turn.
-- The agent wrote (`turn.replied`): a kind with a time sets a follow-up, unless one is set
+  with no time (`no_answer`) opens no turn: their message is left unanswered, so a wrong decision
+  leaves a person waiting. Add one only where that is wanted.
+- The agent wrote (`turn.replied`): a `follow_up_after` kind sets a follow-up, unless one is set
   already (their message chose it): if they don't write by then, the agent looks again on its
-  own, `Turn.why` saying why. At most `follow_ups` in a row without an answer.
-
-The decision is the app's Pydantic model (`Decision` by default): `reason` first, then `next`,
-a `Send` or a `Wait` whose `kind` options each carry a description and either `reply_after` or
-`follow_up_after` ("30s", "2m", "1h"; None: no time). A decider that fails or is late falls back:
-they wrote, answer now; the agent wrote, no follow-up. A channel whose messages are whole
-(`meydan.rules`, `in_pieces=False`) answers each message at once. docs/timing.md.
+  own, `Turn.why` saying why. Anything else sets none. At most `follow_ups` in a row without an
+  answer.
+The model fills a Pydantic decision built from the waits: `reason` first, then `next`, a `Send`
+or a `Wait` of one of them, each with its description and time ("30s", "2m", "1h"; None: no
+time). A decision model written by hand works too (`kinds(decision)` checks it). A decider that
+fails or is late falls back: they wrote, answer now; the agent wrote, no follow-up. A channel
+whose messages are whole (`meydan.rules`, `in_pieces=False`) answers each message at once.
+docs/timing.md has an example set of waits to start from.
 """
 
 import asyncio
@@ -30,13 +38,13 @@ import inspect
 import logging
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args, get_origin
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Union, get_args, get_origin
 from zoneinfo import ZoneInfo
 
-from pydantic import AliasChoices, BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, create_model, field_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import Engine, func, select
@@ -56,54 +64,71 @@ if TYPE_CHECKING:
 log = logging.getLogger("meydan.timing")
 
 
-# The default decision. An app writes its own `Wait` (its kinds, their descriptions and times)
-# and its own `Decision` with `next: Send | Wait`.
 class Send(BaseModel):
     """They finished a whole thought (a question, a request, an answer): answer now."""
 
     action: Literal["send"]
 
 
-class Wait(BaseModel):
-    """More is coming (reply after), the next step is theirs (answer, then follow up after), or
-    nothing needs an answer: wait."""
+@dataclass(frozen=True)
+class WaitKind:
+    """One way to wait, as an app declares it: its name, what the model reads to choose it, and
+    its time (`reply_after`, `follow_up_after`, or none: `no_answer`)."""
 
-    action: Literal["wait"]
-    kind: (
-        Annotated[Literal["opening"], Field(
-            description="they have not said what they want yet: only a greeting, a link or "
-            "picture without a question, or who sent them",
-            json_schema_extra={"reply_after": "30s"})]
-        | Annotated[Literal["fixing"], Field(
-            description="the newest message has a typo or a cut word: a fix may follow",
-            json_schema_extra={"reply_after": "20s"})]
-        | Annotated[Literal["in_pieces"], Field(
-            description="mid-sentence, one thought sent as short pieces, or they said more "
-            "is coming",
-            json_schema_extra={"reply_after": "2m"})]
-        | Annotated[Literal["their_move"], Field(
-            description="the next step is theirs: we asked or offered something, or they will "
-            "check, decide or ask someone; answer now, look again if nothing comes",
-            json_schema_extra={"follow_up_after": "1h"})]
-        | Annotated[Literal["named_time"], Field(
-            description="they said when they will come back: answer now, look again then; give "
-            "that time as until",
-            json_schema_extra={"follow_up_after": "1h"})]
-        | Annotated[Literal["nothing"], Field(
-            description="nothing to answer or follow up: a thanks, a reaction, a goodbye, or "
-            "the conversation is done",
-            json_schema_extra={"reply_after": None})]
+    name: str
+    description: str
+    key: str  # "reply_after" or "follow_up_after"
+    after: str | None  # "30s", "2m", "1h"; None: no time
+
+
+def reply_after(name: str, after: str, description: str) -> WaitKind:
+    """They are still writing: hold their message, answer `after` from the newest one."""
+    return WaitKind(name, description, "reply_after", after)
+
+
+def follow_up_after(name: str, after: str, description: str) -> WaitKind:
+    """The next step is theirs: answer now, and look again `after` if they don't write (or at the
+    time they named, `until`)."""
+    return WaitKind(name, description, "follow_up_after", after)
+
+
+def no_answer(name: str, description: str) -> WaitKind:
+    """Nothing to answer: no turn opens and their message stays unanswered. A wrong choice leaves
+    a person waiting, so add it only where that is what you want."""
+    return WaitKind(name, description, "reply_after", None)
+
+
+UNTIL = "for a kind they named a time for: that time, with its offset"
+
+
+def _decision(*ways: WaitKind, name: str = "Decision") -> type[BaseModel]:
+    """The decision model for these ways to wait: `reason` first, then `next`, a `Send` or a
+    `Wait` of one of them (each with its description and time, which the model reads)."""
+    if not ways:
+        raise ValueError("a decision needs at least one way to wait (reply_after, ...)")
+    names = [w.name for w in ways]
+    if len(set(names)) != len(names):
+        raise ValueError(f"each way to wait has its own name: {names}")
+    options = tuple(
+        Annotated[Literal[w.name], Field(description=w.description,  # type: ignore[valid-type]
+                                         json_schema_extra={w.key: w.after})]
+        for w in ways
     )  # fmt: skip
-    until: datetime | None = Field(
-        None, description="for named_time: the time they named, with its offset"
+    wait = create_model(
+        "Wait",
+        __doc__="Wait: for more from them, for their answer, or for nothing.",
+        action=(Literal["wait"], ...),
+        kind=(Union[options], ...),  # type: ignore[valid-type]  # noqa: UP007
+        until=(datetime | None, Field(None, description=UNTIL)),
     )
-
-
-class Decision(BaseModel):
-    """What to do after the newest message."""
-
-    reason: str = Field(description="a few words on why, written first")
-    next: Send | Wait = Field(discriminator="action")
+    made = create_model(
+        name,
+        __doc__="What to do after the newest message.",
+        reason=(str, Field(description="a few words on why, written first")),
+        next=(Union[Send, wait], Field(discriminator="action")),  # type: ignore[valid-type]  # noqa: UP007
+    )
+    kinds(made)  # the same check as a model written by hand
+    return made
 
 
 @dataclass(frozen=True)
@@ -227,15 +252,16 @@ def _decider(model_or_decide: Any) -> Decide:
 
 
 class Timing:
-    """`Timing(model)`: the default decision, asked of `model` (a Pydantic AI model or its name),
-    or of any async decider. `patience` scales every time; `follow_ups=0`: none (they are
-    answered, never looked at again on our own). `Timing.from_env(model)`: the same, with what
-    operations set (`TimingSettings`), or None when TIMING=off."""
+    """`Timing(model, waits)`: the app's ways to wait (`reply_after`, `follow_up_after`,
+    `no_answer`; or a decision model of its own), chosen by `model` (a Pydantic AI model or its
+    name) or any async decider. `patience` scales every time; `follow_ups=0`: none (they are
+    answered, never looked at again on our own). `Timing.from_env(model, waits)`: the same, with
+    what operations set (`TimingSettings`), or None when TIMING=off."""
 
     def __init__(
         self,
         model: Any,
-        decision: type[BaseModel] = Decision,
+        waits: "Sequence[WaitKind] | type[BaseModel] | None" = None,
         *,
         patience: Patience = "normal",
         follow_ups: int = 1,
@@ -245,6 +271,12 @@ class Timing:
         lines: int = 10,
         clock: "Clock | None" = None,
     ):
+        if not waits:
+            raise TypeError(
+                "Timing needs the app's ways to wait: Timing(model, [reply_after(...), "
+                "follow_up_after(...)]) (from meydan.timing; docs/timing.md)"
+            )
+        decision = waits if isinstance(waits, type) else _decision(*waits)
         if patience not in PATIENCE:
             raise ValueError(f"patience is one of {list(PATIENCE)}, not {patience!r}")
         if follow_ups < 0:
@@ -267,14 +299,18 @@ class Timing:
         self.rules: Rules = DEFAULT
 
     @classmethod
-    def from_env(cls, model: Any, **options: Any) -> "Timing | None":
+    def from_env(
+        cls, model: Any, waits: "Sequence[WaitKind] | type[BaseModel] | None" = None, **options: Any
+    ) -> "Timing | None":
         """Timing as operations set it in the environment (`TimingSettings`): None when
-        TIMING=off. `options` are the app's (decision, timeout_s, clock, ...); the environment's
-        patience and follow-ups come before the app's."""
+        TIMING=off. `options` are the app's (timeout_s, clock, ...); the environment's patience
+        and follow-ups come before the app's."""
         ops = TimingSettings()
         if not ops.enabled:
             return None
-        return cls(model, **{**options, "patience": ops.patience, "follow_ups": ops.follow_ups})
+        return cls(
+            model, waits, **{**options, "patience": ops.patience, "follow_ups": ops.follow_ups}
+        )
 
     @property
     def hold_new_s(self) -> float:
@@ -343,7 +379,9 @@ class Timing:
         decided = await self._decide(moment)
         if decided is None or decided.next.action == "send":
             return
-        at = self._at(decided.next, now, moment)
+        # Only a kind whose next step is theirs looks again; "still writing" doesn't apply here.
+        follows = self.kinds[decided.next.kind].follow_up
+        at = self._at(decided.next, now, moment) if follows else None
         with self._engine().begin() as conn:
             if at is None:
                 drop(conn, self._t(), conversation_id)
@@ -476,14 +514,16 @@ class Timing:
 
 INSTRUCTIONS = """You decide when an assistant in a chat should write, so that it answers a
 person's whole thought once instead of interrupting, and follows up only when it helps. People
-often send one thought as several short messages, make typos and fix them, step away to check or
-ask someone, or send a thanks that needs no reply.
+often send one thought as several short messages, make typos and fix them, or step away to check
+or ask someone.
 
 You get the conversation's last lines in order (the last is the newest), the seconds between
-them, and the time now. If the newest line is the person's: send, or wait and for what. If the
-newest line is the assistant's: wait for their answer, and whether to look again if it doesn't
-come (a kind with a time) or not (nothing); never send. Each wait kind holds the assistant back
-until a time after which waiting longer is pointless; any new message asks you again.
+them, and the time now. If the newest line is the person's: send, or wait and for what; a short
+answer ("ok", "yes") to what the assistant asked is a whole thought. If the newest line is the
+assistant's: choose a kind that looks again only if looking again helps when they don't answer;
+otherwise send, which here means nothing more from the assistant. Each wait kind holds the
+assistant back until a time after which waiting longer is pointless; any new message asks you
+again.
 Interrupting a thought costs more than answering a little late; a needless follow-up costs more
 than none. Write your reason first."""
 
@@ -513,14 +553,16 @@ def model_decider(model: Any, instructions: str = INSTRUCTIONS) -> Decide:
 __all__ = [
     "INSTRUCTIONS",
     "Decide",
-    "Decision",
     "Line",
     "Moment",
     "Send",
     "PATIENCE",
     "Timing",
     "TimingSettings",
-    "Wait",
+    "WaitKind",
+    "follow_up_after",
+    "no_answer",
+    "reply_after",
     "describe",
     "duration",
     "model_decider",

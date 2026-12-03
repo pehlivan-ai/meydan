@@ -6,6 +6,24 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-03
+Timing has no default: the app says its ways to wait.
+### Changed
+- `Timing(model, waits)` and `Timing.from_env(model, waits)` need the app's ways to wait: a list
+  of `reply_after`, `follow_up_after` and `no_answer` (from `meydan.timing`), or a decision model
+  of its own. `Timing(model)` alone raises and says what to write. meydan suggests no set;
+  docs/timing.md has an example without `no_answer` (every message answered). Upgrade: write
+  your list (the example is 0.74's default without `nothing`).
+- After the agent wrote, only a `follow_up_after` kind sets a follow-up. A "still writing" kind
+  (`reply_after`) sets none.
+- The decider's instructions: a short answer to what the assistant asked is a whole thought.
+### Added
+- `reply_after(name, "2m", description)`, `follow_up_after(name, "1h", description)`,
+  `no_answer(name, description)` and `WaitKind` in `meydan.timing`.
+### Removed
+- `meydan.timing.Decision` and `meydan.timing.Wait`, the default decision. Its `nothing` kind left
+  a message unanswered when a model took a short answer for a thanks.
+
 ## [0.74.0] - 2026-12-03
 Controls for meydan.live streams.
 ### Added
