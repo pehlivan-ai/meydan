@@ -4,11 +4,12 @@
 view, in a developer's or a simulation's screens. meydan gives the backend parts and makes them
 easy to set up; apps also need visuals, and some of the parts those use are here. meydan gives
 the structure (what the parts are, how they behave, where they sit); the skin (colour, type,
-border, radius, shadow, motion) is the app's, or a UI kit's on top (shadcn or any other).
+border, radius, shadow, motion) is the app's, or a UI kit's on top of these parts.
 
 ```
 client/            meydan's contracts in the browser, no screen: live, presence
 parts/             headless parts: structure, behaviour, keyboard, accessibility, wired to meydan
+  conversation     a team's conversations: list, thread, presence, desk, composer
 layout/
   primitives/      layout primitives: stack, cluster, center, sidebar, switcher, grid
   canonical/       canonical layouts: list-detail (supporting-pane and feed when needed)
@@ -49,7 +50,7 @@ status, alert, feed).
 From the meydan release the app uses:
 
 ```json
-"@meydan/visual": "github:pehlivan-ai/meydan#v0.81.0&path:src/meydan/visual"
+"@meydan/visual": "github:pehlivan-ai/meydan#v0.86.0&path:src/meydan/visual"
 ```
 
 ```js
@@ -57,4 +58,12 @@ import { follow } from "@meydan/visual/client/live";
 import { presence } from "@meydan/visual/client/presence";
 import "@meydan/visual/layout/primitives.css";
 import "@meydan/visual/layout/canonical.css";
+import { conversation, spread } from "@meydan/visual/parts/conversation";
+
+const c = conversation({ routes: { observe: "/observe", operator: "/operator" }, labels });
+c.subscribe(() => { const a = c.connect(); spread(threadElement, a.thread()); /* … */ });
+c.start();
 ```
+
+Types: the `.d.ts` files are generated from the JSDoc in the `.js` files and checked in CI
+(`scripts/visual-types.sh`); TypeScript's strict checks run on the JavaScript itself.

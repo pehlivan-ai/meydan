@@ -36,8 +36,14 @@ meydan's own:
 ## Writing one down
 
 ```python
-problems.record(conn, tables, DECLINED, source="provider", subject=f"checkout:{cid}",
-                conversation_id=conversation_id)
+problems.record(
+    conn,
+    tables,
+    DECLINED,
+    source="provider",
+    subject=f"checkout:{cid}",
+    conversation_id=conversation_id,
+)
 raise CAPACITY_FULL.error(subject=f"event:{event_id}", left=0)  # in the moment
 ```
 
@@ -48,11 +54,13 @@ about), `detail` (for the team). Every problem is written down, whoever else kno
 ## Who knows: the app's policy
 
 ```python
-policy = problems.Policy({
-    "message.not_delivered": problems.Known(agent="note"),
-    "myapp.*": problems.Known(agent="note"),
-    "myapp.internal_retry": problems.Known(),   # the exact name wins over a prefix
-})
+policy = problems.Policy(
+    {
+        "message.not_delivered": problems.Known(agent="note"),
+        "myapp.*": problems.Known(agent="note"),
+        "myapp.internal_retry": problems.Known(),  # the exact name wins over a prefix
+    }
+)
 handler = meydan.agent.handler(agent, engine=engine, tables=tables, problems=policy)
 ```
 

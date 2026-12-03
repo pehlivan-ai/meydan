@@ -6,6 +6,22 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-12-03
+The conversation part: a team's conversations, headless.
+### Added
+- `meydan.visual` `parts/conversation.js`: everything a console does with meydan.conversations,
+  with no markup and no skin. The list and the thread read and kept live (ticks in place, the
+  agent writing), who on the team is here and writing, the desk (takeover, handback), read
+  marks, and the composer with the "answered while you wrote" stop (0.78 `seen`). `connect()`
+  gives each part's attributes, roles and handlers (`role="log"` thread, `role="status"` typing,
+  `role="alert"` stop, `data-direction`, `data-status`, …); `spread(element, props)` puts them
+  on the app's elements. Routes where the app mounted them, texts from the app (English when
+  none), the open conversation the part's or the app's (`selected`/`onSelect`).
+- `scripts/visual-types.sh`: meydan.visual's `.d.ts` are generated from the JSDoc in its `.js`
+  files and checked in CI, with TypeScript's strict checks on the JavaScript.
+### Changed
+- meydan.visual names no UI kit.
+
 ## [0.85.0] - 2026-12-03
 What a reply could not send is told to the next turn.
 ### Added

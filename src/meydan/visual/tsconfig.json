@@ -1,0 +1,16 @@
+{
+  "//": "Types for meydan.visual: the .js files are checked strictly and their .d.ts generated from JSDoc (CI fails if a committed .d.ts differs). Run: scripts/visual-types.sh (check) or scripts/visual-types.sh write",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "target": "es2022",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "."
+  },
+  "include": ["client/*.js", "parts/*.js"]
+}
