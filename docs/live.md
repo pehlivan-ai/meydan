@@ -191,6 +191,11 @@ starts.
 
 ### A page in a browser: what keeps it light
 
+`meydan.visual` has this ready for any app (src/meydan/visual, no build step, plain ES modules):
+`client/live.js` follows a stream as below (one per browser, none in a hidden tab, reading once
+when there is no stream) and `client/presence.js` keeps who is at a place and says where the tab
+is, only when it changes. The snippet below shows what they do.
+
 A stream is a request that stays open. Three habits keep pages fast however many are open:
 
 - **One stream per browser, not per tab.** The tab that holds a lock opens the stream and passes

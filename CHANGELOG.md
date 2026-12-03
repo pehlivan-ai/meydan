@@ -6,6 +6,22 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-03
+meydan.visual: structure, not skin.
+### Added
+- `meydan.visual` (src/meydan/visual): the visual parts every app can use, headless and with no
+  build step (plain ES modules, `.d.ts` beside them). First: `client/live.js` (`follow`: one live
+  stream per browser, none in a hidden tab, `read` once without a stream, the `ready` data to
+  every tab) and `client/presence.js` (`presence`: who is at a place, where this tab is, said
+  only on change). Apps take them as `@meydan/visual` from the release they use.
+- `meydan.visual` layout, structure not skin (no colour, type or shadow; `@layer meydan`,
+  `:where()`, custom properties, logical properties): `layout/primitives.css` (stack, cluster,
+  center, sidebar, switcher, grid; names from Every Layout) and `layout/canonical.css`
+  (list-detail, from Material 3: side by side when its container is wide, one pane at a time when
+  narrow, by container queries, so it is right full screen and in a side pane).
+- CONTRIBUTING.md: visual parts are headless (layouts for general use, styled by the app).
+  CLAUDE.md for coding agents.
+
 ## [0.80.0] - 2026-12-03
 A location or contact card we sent reads as one in the transcript.
 

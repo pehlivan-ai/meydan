@@ -15,5 +15,10 @@ If you do write code (setup, step by step: [docs/getting-started.md](docs/gettin
 - Nothing instance-specific in this repo: no project ids, domains, phone numbers or secrets.
   Those belong in the instance.
 - Times are timezone-aware everywhere; convert only through `meydan.clock`.
+- Visual parts are headless. What meydan gives for screens (web, mobile, a developer's view, a
+  simulation) is structure, behaviour, keyboard and accessibility, wired to meydan's routes and
+  events, with no visual design: layouts for general use that an app places and styles its own
+  way. General doesn't mean careless: they are built to be good. Dedicated frontend work and
+  optimisation haven't been done yet.
 - Open an issue before large changes. By contributing you agree your work is licensed under
   Apache-2.0.

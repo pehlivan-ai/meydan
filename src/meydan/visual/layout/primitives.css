@@ -1,0 +1,67 @@
+/* meydan.visual layout primitives: structure, not skin (README.md). Names from Every Layout.
+   Each is an attribute: <div data-meydan-layout="stack">. Sizes and gaps are custom properties
+   with neutral defaults; everything is under :where() in @layer meydan, so the app's CSS wins. */
+
+@layer meydan.layout {
+  /* Stack: children one under another, the same gap between them. */
+  :where([data-meydan-layout="stack"]) {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--meydan-space, 1rem);
+  }
+
+  /* Cluster: children side by side, wrapping onto the next line when they don't fit. */
+  :where([data-meydan-layout="cluster"]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: var(--meydan-justify, flex-start);
+    gap: var(--meydan-space, 1rem);
+  }
+
+  /* Center: content centred with a readable measure. */
+  :where([data-meydan-layout="center"]) {
+    box-sizing: content-box;
+    max-inline-size: var(--meydan-measure, 60ch);
+    margin-inline: auto;
+    padding-inline: var(--meydan-gutter, 0);
+  }
+
+  /* Sidebar: a side of a set width next to content that takes the rest; when the content would
+     be narrower than --meydan-content-min, the two stack (no media query). The side is the child
+     marked data-meydan-side. */
+  :where([data-meydan-layout="sidebar"]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--meydan-space, 1rem);
+  }
+  :where([data-meydan-layout="sidebar"] > [data-meydan-side]) {
+    flex-basis: var(--meydan-side-width, 20rem);
+    flex-grow: 1;
+  }
+  :where([data-meydan-layout="sidebar"] > :not([data-meydan-side])) {
+    flex-basis: 0;
+    flex-grow: 999;
+    min-inline-size: var(--meydan-content-min, 50%);
+  }
+
+  /* Switcher: children side by side, or all one under another once the container is narrower
+     than --meydan-switch-at (never some of each). */
+  :where([data-meydan-layout="switcher"]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--meydan-space, 1rem);
+  }
+  :where([data-meydan-layout="switcher"] > *) {
+    flex-grow: 1;
+    flex-basis: calc((var(--meydan-switch-at, 30rem) - 100%) * 999);
+  }
+
+  /* Grid: as many columns as fit, each at least --meydan-min wide. */
+  :where([data-meydan-layout="grid"]) {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--meydan-min, 15rem), 100%), 1fr));
+    gap: var(--meydan-space, 1rem);
+  }
+}

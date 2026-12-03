@@ -1,0 +1,20 @@
+{
+  "name": "@meydan/visual",
+  "version": "0.81.0",
+  "description": "meydan's visual parts, structure not skin: a client for its live contracts, headless parts, layout primitives and canonical layouts, dev tools",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": ["*.css"],
+  "exports": {
+    "./client/live": {
+      "types": "./client/live.d.ts",
+      "default": "./client/live.js"
+    },
+    "./client/presence": {
+      "types": "./client/presence.d.ts",
+      "default": "./client/presence.js"
+    },
+    "./layout/primitives.css": "./layout/primitives.css",
+    "./layout/canonical.css": "./layout/canonical.css"
+  }
+}

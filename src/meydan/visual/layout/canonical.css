@@ -1,0 +1,43 @@
+/* meydan.visual canonical layouts: structure, not skin (README.md). Names from Material 3.
+
+   list-detail: a list and the detail of what is chosen in it (conversations, orders, people).
+     <div data-meydan-layout="list-detail" data-meydan-show="list|detail">
+       <section data-meydan-pane="list">…</section>
+       <section data-meydan-pane="detail">…</section>
+     </div>
+   Wide (the container at least 48rem): side by side, the list --meydan-list-width wide.
+   Narrow: one pane at a time, the one data-meydan-show names (the app or a part sets it: "detail"
+   when something is chosen, "list" for back). It fills the height it is given; each pane scrolls
+   on its own. */
+
+@layer meydan.layout {
+  :where([data-meydan-layout="list-detail"]) {
+    container: meydan-list-detail / inline-size;
+    display: flex;
+    block-size: 100%;
+    min-block-size: 0;
+    gap: var(--meydan-pane-gap, 0);
+  }
+  :where([data-meydan-layout="list-detail"] > [data-meydan-pane]) {
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  :where([data-meydan-layout="list-detail"] > [data-meydan-pane="list"]) {
+    flex: 0 0 var(--meydan-list-width, 22rem);
+  }
+  :where([data-meydan-layout="list-detail"] > [data-meydan-pane="detail"]) {
+    flex: 1 1 0;
+  }
+
+  @container meydan-list-detail (inline-size < 48rem) {
+    :where([data-meydan-layout="list-detail"] > [data-meydan-pane]) {
+      flex: 1 1 100%;
+    }
+    :where([data-meydan-layout="list-detail"]:not([data-meydan-show="detail"]) > [data-meydan-pane="detail"]),
+    :where([data-meydan-layout="list-detail"][data-meydan-show="detail"] > [data-meydan-pane="list"]) {
+      display: none;
+    }
+  }
+}
