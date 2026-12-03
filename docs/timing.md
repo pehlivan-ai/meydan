@@ -90,16 +90,29 @@ A set for a chat with people (an example, not a default; change the words to you
 from meydan.timing import follow_up_after, reply_after
 
 waits = [
-    reply_after("opening", "30s", "they have not said what they want yet: only a "
-                "greeting, a link or picture without a question, or who sent them"),
-    reply_after("fixing", "20s", "the newest message has a typo or a cut word: a fix may "
-                "follow"),
-    reply_after("in_pieces", "2m", "mid-sentence, one thought sent as short pieces, or "
-                "they said more is coming"),
-    follow_up_after("their_move", "1h", "the next step is theirs: we asked or offered "
-                    "something, or they will check, decide or ask someone"),
-    follow_up_after("named_time", "1h", "they said when they will come back: answer now, "
-                    "look again then; give that time as until"),
+    reply_after(
+        "opening",
+        "30s",
+        "they have not said what they want yet: only a "
+        "greeting, a link or picture without a question, or who sent them",
+    ),
+    reply_after("fixing", "20s", "the newest message has a typo or a cut word: a fix may follow"),
+    reply_after(
+        "in_pieces",
+        "2m",
+        "mid-sentence, one thought sent as short pieces, or they said more is coming",
+    ),
+    follow_up_after(
+        "their_move",
+        "1h",
+        "the next step is theirs: we asked or offered "
+        "something, or they will check, decide or ask someone",
+    ),
+    follow_up_after(
+        "named_time",
+        "1h",
+        "they said when they will come back: answer now, look again then; give that time as until",
+    ),
 ]
 ```
 
