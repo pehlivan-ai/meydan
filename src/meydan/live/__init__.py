@@ -42,6 +42,7 @@ from meydan.live.events import MAX_BYTES, READY, RESET, Event
 from meydan.live.fanout import Allow, Subscription
 from meydan.live.hub import Hub, LiveUnavailableError, Stats
 from meydan.live.links import InvalidLinkError, Link, Links
+from meydan.live.presence import Member, Presence
 from meydan.live.transport import CHANNEL, PostgresTransport, Transport
 
 _SEND = PostgresTransport()
@@ -89,6 +90,8 @@ __all__ = [
     "Link",
     "Links",
     "LiveUnavailableError",
+    "Member",
+    "Presence",
     "PostgresTransport",
     "Stats",
     "Subscription",

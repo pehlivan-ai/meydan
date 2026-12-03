@@ -253,6 +253,62 @@ A link opens events only. The page reads the data behind them through routes tha
 again. A link can't be taken back one by one: keep it short-lived, and rotate the secret to end
 them all (`Links(new, previous=[old])` opens the old ones until you drop the old secret).
 
+## Presence: who is here
+
+Who is at a thing now, and what they are doing there: the team on a conversation, two people on
+one order, a class's students on a board. A **place** is a name and a key, like an event's
+(`"order", ref`); the app names its places. A **member** is someone there: who, their name (the
+server's, never the browser's), their connection, their small state (`{"doing": "editing"}`,
+at most 1 KB) and since when.
+
+```python
+from meydan.live import Presence, web
+
+presence = Presence.of(engine)  # one per process and database
+
+
+@router.get(
+    "/orders/{ref}/stream",
+    response_class=EventSourceResponse,
+    dependencies=[Depends(web.available)],
+)
+async def watch(person: signed_in, ref: str):
+    async for e in web.events(
+        engine,
+        ["order", "presence.order"],
+        key=ref,
+        allow=staff_only,
+        presence=presence,
+        who=str(person.actor_id),
+        name=person_name,
+    ):
+        yield e  # ready {connection, you, present}, then order.* and presence.order.*
+
+
+@router.post("/orders/{ref}/presence", status_code=204)
+async def here(person: signed_in, ref: str, body: Here):  # Here: connection, state
+    await presence.set(body.connection, str(person.actor_id), "order", ref, body.state)
+```
+
+| The browser | |
+|---|---|
+| `ready` | `connection` (pass it to your presence route), `you` (leave yourself out), `present` (who is at the places you watch, now) |
+| on a change only | enters a place, its state changes (started typing), leaves: POST it. Never on a timer |
+| `presence.<place>.join` / `update` / `leave` | someone came, changed, went |
+
+How it stays right:
+
+- **Tied to the stream.** When a stream ends, its member leaves every place after a grace (15 s):
+  a dropped connection or a new leader tab doesn't make them blink out. Saying "left" is at once.
+- **Every process knows.** Each keeps a replica of everyone's presence from the events. Processes,
+  not browsers, say they are alive; a connection nobody vouches for within `ttl_s` (120 s, a
+  process that died) leaves. A process that starts, or missed events, asks the others to say
+  their members again.
+- **Nobody speaks for another.** A connection is bound to who opened it (`PermissionError`), and
+  the name comes from the server.
+- **Ephemeral.** Nothing is stored: who looked at what, and when, is the audit's job.
+- `presence.at(place, key)`: who is there now, for code (send a nudge only if nobody's looking).
+
 ## What you can build with it
 
 The moments between people and a business that are worth seeing as they happen. A message
@@ -297,6 +353,7 @@ for changes that happen elsewhere, in another request or another process.
 | `links.Links` | valet key | revocable links (a row) |
 | `web` | an edge adapter (SSE) | WebSocket, push, a channel message |
 | `Hub.stats()` | trust, but verify | health and metrics |
+| `presence.Presence` | presence tracked by connection, replicated by processes (Phoenix Presence) | claims (soft locks: "Ada is answering"), signals (cursors), a replica in Postgres for many processes |
 
 `Fanout` and its buffers are pure (no I/O). Test your own rules against them without a database,
 or drive a `Hub` with a transport of your own.

@@ -146,10 +146,13 @@ def test_who_hears_what():
         conversations.hears(True, False, set()),
         conversations.hears(False, False, {own}),
     )
-    assert all(team(e(n)) for n in (conversations.TURN, conversations.READ, conversations.PRESENCE))
+    assert all(
+        team(e(n))
+        for n in (conversations.TURN, conversations.READ, f"{conversations.PRESENCE}.join")
+    )
     assert not no_details(e(conversations.THINKING)) and no_details(e(conversations.TAKEOVER))
     assert person(e(conversations.STATUS)) and person(e(conversations.MESSAGE))
-    assert not person(e(conversations.READ)) and not person(e(conversations.PRESENCE))
+    assert not person(e(conversations.READ)) and not person(e(f"{conversations.PRESENCE}.join"))
     assert not person(e(conversations.MESSAGE, key=str(uuid.uuid4())))  # not theirs
 
 
@@ -188,17 +191,26 @@ async def test_http_stream_presence_desk_and_an_audited_send(db):
 
         with client.stream("GET", "/observe/stream", headers=as_) as r:
             it = frames(r.iter_lines())
-            assert next(it)["event"] == "ready"
+            ready = next(it)
+            assert ready["event"] == "ready"
+            hello = json.loads(ready["data"])
+            assert hello["you"] == "crm:user/7" and hello["present"] == []
+            connection = hello["connection"]
             said = client.post(f"/operator/conversations/{conv}/presence", headers=as_,
-                               json={"doing": "writing", "name": "Ada"})  # fmt: skip
+                               json={"connection": connection, "doing": "writing"})  # fmt: skip
             assert said.status_code == 204
             got = next(it)
-            assert got["event"] == conversations.PRESENCE
-            assert json.loads(got["data"])["data"] == {
-                "reader": "crm:user/7", "name": "Ada", "doing": "writing", "ttl_s": 30,
-            }  # fmt: skip
+            assert got["event"] == "presence.conversation.join"
+            member = json.loads(got["data"])["data"]
+            assert (member["who"], member["name"], member["state"]) == (
+                "crm:user/7", "Ada", {"doing": "writing"},
+            )  # fmt: skip  # the name is the server's: the browser sends none
+            assert client.post(f"/operator/conversations/{conv}/presence", headers=as_,
+                               json={"connection": "nope", "doing": "viewing"}
+                               ).status_code == 409  # fmt: skip
         assert client.post(f"/operator/conversations/{uuid.uuid4()}/presence", headers=as_,
-                           json={"doing": "viewing"}).status_code == 404  # fmt: skip
+                           json={"connection": connection, "doing": "viewing"}
+                           ).status_code == 404  # fmt: skip
 
         sent = client.post(f"/operator/conversations/{conv}/messages", headers=as_,
                            json={"text": "Hello from the team", "name": "Ada"})  # fmt: skip

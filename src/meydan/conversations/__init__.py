@@ -7,9 +7,10 @@ the conversation and its version is the conversation's own (`conversations.versi
 (meydan.live's contract). Events carry ids and statuses, never text or addresses: a console reads
 those through the routes that check and audit what they show.
 
-Two are ephemeral, with no version: `thinking` (a turn started) and `presence` (someone on the team
-is looking or writing). Missing one costs nothing: a turn's end is a versioned event, and
-presence comes again within seconds.
+`thinking` (a turn started) is ephemeral, with no version: missing it costs nothing, a turn's end
+is a versioned event. Who on the team is looking or writing is meydan.live's presence at the place
+"conversation" (`presence.conversation.join | update | leave`, the key the conversation's id):
+tied to each person's stream, said only when it changes, and the name is the server's.
 
     changed(conn, t, conversation_id, MESSAGE, {...})  # the one seam the runtime publishes through
     statuses(conn, t, rows)                             # rows of UPDATE outbox ... RETURNING
@@ -20,7 +21,7 @@ import uuid
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Connection, Engine, update
+from sqlalchemy import Connection, Engine, select, update
 
 from meydan import live
 
@@ -39,10 +40,10 @@ THINKING = "conversation.thinking"  # {turn}: a turn started (no version)
 TAKEOVER = "conversation.takeover"  # {taken_by, until}
 HANDBACK = "conversation.handback"  # {}
 READ = "conversation.read"  # {reader}
-PRESENCE = "conversation.presence"  # {reader, name, doing, ttl_s} (no version)
+PLACE = "conversation"  # meydan.live presence: who on the team is at a conversation
+PRESENCE = f"presence.{PLACE}"  # presence.conversation.join | update | leave, {state: {doing}}
 
 DOING = ("viewing", "writing", "left")
-PRESENCE_TTL_S = 30  # a tab says it again every ~10 s; a watcher forgets it after this
 
 
 OWN = (MESSAGE, STATUS)  # what a person hears of their own conversations
@@ -50,8 +51,9 @@ AGENT = (TURN, THINKING)  # heard only with agent details
 
 
 def hears(sees_all: bool, agent_details: bool, own: set[str]):
-    """Which events a reader hears: everyone's (turns only with agent details), or messages and
-    ticks of their own conversations (ids as text). Pure: run for each event in the event loop."""
+    """Which events a reader hears: everyone's (turns only with agent details, presence only within
+    the team), or messages and ticks of their own conversations (ids as text). Pure: run for each
+    event in the event loop."""
 
     def allow(e: live.Event) -> bool:
         if not sees_all:
@@ -105,25 +107,26 @@ def thinking(engine: Engine, conversation_id: uuid.UUID, turn_id: uuid.UUID) -> 
         log.warning("conversations: thinking not published for %s", conversation_id, exc_info=True)
 
 
-def presence(
-    engine: Engine,
-    conversation_id: uuid.UUID,
-    reader: str,
-    doing: str,
-    *,
-    name: str | None = None,
-    ttl_s: int = PRESENCE_TTL_S,
-) -> live.Event:
-    """Someone on the team is `viewing` or `writing` this conversation (or has `left`): heard by
-    the others for `ttl_s` unless said again."""
-    if doing not in DOING:
-        raise ValueError(f"doing is one of {DOING}")
-    return live.publish_now(
-        engine, PRESENCE,
-        {"reader": reader[:200], "name": (name or None) and name[:100], "doing": doing,
-         "ttl_s": ttl_s},
-        key=conversation_id,
-    )  # fmt: skip
+def reader(person: Any) -> str:
+    """Whose presence and read marks: whom a service acts for, else the person's own actor."""
+    return person.on_behalf_of or str(person.actor_id)
+
+
+def reader_name(conn: Connection, t: "RuntimeTables", reader_id: str) -> str | None:
+    """A reader's name, from the server (never what a browser says): their actor's, or for whom a
+    service acts, the team member's it was given (operator.staff_actor)."""
+    from meydan.channels.base import Address  # noqa: PLC0415
+    from meydan.operator import STAFF  # noqa: PLC0415 (operator imports this module)
+    from meydan.runtime import identity  # noqa: PLC0415
+
+    try:
+        actor: uuid.UUID | None = uuid.UUID(reader_id)
+    except ValueError:
+        found = identity.find(conn, t, Address(STAFF, reader_id[:255]))
+        actor = identity.owner(conn, t, found) if found else None
+    if actor is None:
+        return None
+    return conn.scalar(select(t.actors.c.name).where(t.actors.c.id == actor))
 
 
 __all__ = [
@@ -132,8 +135,8 @@ __all__ = [
     "HANDBACK",
     "MESSAGE",
     "OWN",
+    "PLACE",
     "PRESENCE",
-    "PRESENCE_TTL_S",
     "READ",
     "STATUS",
     "TAKEOVER",
@@ -142,7 +145,8 @@ __all__ = [
     "changed",
     "hears",
     "out_line",
-    "presence",
+    "reader",
+    "reader_name",
     "statuses",
     "thinking",
 ]

@@ -38,7 +38,7 @@ An app may serve only some of the operator's parts and keep the rest its own way
 | take it over (the agent stays quiet), hand it back | `POST /operator/conversations/{id}/takeover`, `/handback` | + `operator:write` |
 | write as yourself (audited: `operator:send`) | `POST /operator/conversations/{id}/messages` | + `operator:write` |
 | everything above, live | `GET /observe/stream` | signed in (filtered, below) |
-| who on the team is looking or writing | `POST /operator/conversations/{id}/presence` | `ops`, `conversations:read:all` |
+| who on the team is looking or writing (say it: `{connection, doing}`, on change only) | `POST /operator/conversations/{id}/presence` | `ops`, `conversations:read:all` |
 | what each person may see (text, addresses, costs, agent details) | [visibility](visibility.md) | applied inside every part |
 | the team's phones when the tab is closed | [meydan.notify](notify.md) | |
 
@@ -62,7 +62,7 @@ through the routes that check and audit it.
 | `conversation.takeover` | `taken_by`, `until` | show who has it; the compose box reads `desk` again |
 | `conversation.handback` | | the agent has it again |
 | `conversation.read` | `reader` | that reader's unread count is 0 |
-| `conversation.presence` | `reader`, `name`, `doing` (viewing, writing, left), `ttl_s` | show it for `ttl_s` unless said again (no version) |
+| `presence.conversation.join` / `update` / `leave` | `who`, `name` (the server's), `connection`, `state: {doing}` (viewing, writing), `since` | who on the team is here and what they do ([presence](live.md#presence-who-is-here)); only the team hears it |
 
 Who hears what on `/observe/stream`:
 - **A reader who sees every conversation** (`conversations:read:all`) hears every event.
@@ -80,10 +80,12 @@ for each event:
     status                           → change the tick
     message                          → read that thread again; bump the conversation in the list
     takeover / handback / read       → change the row; read desk again if that thread is open
-    thinking / presence              → show it for a while
+    thinking                         → show it for a while
+    presence.conversation.*          → who else is here (leave out `you`), "X is writing"
 "reset"                              → read the list and the open thread again
-while a thread is open               → POST presence {doing: viewing} every ~10 s,
-                                       {doing: writing} while typing, {doing: left} on leaving
+opening a thread                     → POST presence {connection, doing: viewing}
+typing / stopped typing              → {doing: writing} / {doing: viewing} (only when it changes)
+leaving it                           → {doing: left}; a closed tab leaves with its stream
 ```
 
 Hold events that arrive while you read, then apply the ones newer than what you read
@@ -132,5 +134,4 @@ Each is a test in `tests/test_conversations.py`.
 ## Not here yet
 
 A UI (each app has its own; a headless client or components may come later), conversation merges
-as events, and presence that the server remembers (it lives only in the events, for a few
-seconds).
+as events.

@@ -25,7 +25,9 @@ from sqlalchemy import func, insert, select
 from meydan import operator
 from meydan.auth.core import Principal
 from meydan.auth.web import Auth
-from meydan.conversations import presence as say_presence
+from meydan.conversations import PLACE
+from meydan.conversations import reader as reader_of
+from meydan.live import Presence
 from meydan.observe import query
 from meydan.observe.query import NEED_TO_KNOW, ConversationRow
 from meydan.visibility import Visibility
@@ -74,8 +76,8 @@ class MessageRequest(BaseModel):
 
 
 class PresenceRequest(BaseModel):
+    connection: str = Field(max_length=64)  # from the stream's `ready` (/observe/stream)
     doing: Literal["viewing", "writing", "left"]
-    name: str | None = Field(default=None, max_length=100)  # as the team calls them
 
 
 class Sent(BaseModel):
@@ -84,8 +86,8 @@ class Sent(BaseModel):
 
 
 def reader(person: Principal) -> str:
-    """Whose read marks: whom a service acts for, else the person's own actor."""
-    return person.on_behalf_of or str(person.actor_id)
+    """Whose read marks and presence: whom a service acts for, else the person's own actor."""
+    return reader_of(person)
 
 
 def routes(
@@ -194,13 +196,24 @@ def routes(
 
     @router.post("/conversations/{conversation_id}/presence", status_code=204)
     async def presence(person: reads, conversation_id: uuid.UUID, body: PresenceRequest) -> None:
-        """This reader is viewing or writing here (or has left): heard live by the rest of the
-        team for 30 s unless said again (a tab says it every ~10 s). Nothing is stored."""
+        """This reader, watching on `connection` (their stream's), is viewing or writing here,
+        or has left: heard live by the rest of the team (meydan.live presence). Said when it
+        changes, never on a timer; their name is the server's. Nothing is stored. 409: no such
+        open stream (open /observe/stream first); 403: that stream isn't theirs."""
         await run_in_threadpool(tx, exists_or_404, conversation_id)
-        await run_in_threadpool(
-            say_presence, engine, conversation_id, reader(person), body.doing,
-            name=body.name,
-        )  # fmt: skip
+        presence = Presence.of(engine)
+        try:
+            if body.doing == "left":
+                await presence.leave(body.connection, reader(person), PLACE, conversation_id)
+            else:
+                await presence.set(body.connection, reader(person), PLACE, conversation_id,
+                                   {"doing": body.doing})  # fmt: skip
+        except LookupError as e:
+            if body.doing == "left":
+                return  # its stream closed already: it leaves with it
+            raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
+        except PermissionError as e:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, str(e)) from e
 
     @router.post("/conversations/{conversation_id}/read", status_code=204)
     async def read(person: reads, conversation_id: uuid.UUID) -> None:

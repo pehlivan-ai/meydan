@@ -16,7 +16,8 @@ from fastapi.sse import EventSourceResponse
 
 from meydan.auth.core import Principal
 from meydan.auth.web import Auth
-from meydan.conversations import PREFIX, hears
+from meydan.conversations import PREFIX, PRESENCE, hears, reader, reader_name
+from meydan.live import Presence
 from meydan.live import web as live_web
 from meydan.observe import query
 from meydan.observe.query import (
@@ -58,16 +59,31 @@ def routes(auth: Auth, visibility: Visibility = NEED_TO_KNOW, media_store=None) 
     )
     async def stream(person: signed_in):
         """Every change of a conversation this reader may see, as it happens (meydan.conversations:
-        `ready`, then `conversation.*` events with ids and statuses, `reset` to read again)."""
+        `ready`, then `conversation.*` events with ids and statuses, `reset` to read again). For
+        the team (`conversations:read:all`) the stream is also their presence: `ready` says
+        `{connection, you, present}` and `presence.conversation.*` tells who is looking or
+        writing where."""
         sees_all = visibility.sees(person, "all_conversations")
+        who = reader(person)
 
         def mine() -> set[str]:
             with auth.engine.connect() as conn:
                 return {str(c) for c in query.own_conversations(conn, auth.t, person.actor_id)}
 
+        def name() -> str | None:
+            with auth.engine.connect() as conn:
+                return reader_name(conn, auth.t, who)
+
         own = set() if sees_all else await run_in_threadpool(mine)
         allow = hears(sees_all, visibility.sees(person, "agent_details"), own)
-        async for e in live_web.events(auth.engine, PREFIX, allow=allow):
+        if not sees_all:  # outside the team: their own messages and ticks, no presence
+            async for e in live_web.events(auth.engine, PREFIX, allow=allow):
+                yield e
+            return
+        async for e in live_web.events(
+            auth.engine, [PREFIX, PRESENCE], allow=allow,
+            presence=Presence.of(auth.engine), who=who, name=await run_in_threadpool(name),
+        ):  # fmt: skip
             yield e
 
     @router.get("/conversations")

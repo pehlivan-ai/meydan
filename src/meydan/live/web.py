@@ -25,7 +25,7 @@ once). Browsers reconnect after a random 2-6 s, so a restart doesn't bring every
 import os
 import random
 from collections.abc import AsyncIterator, Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException, status
 from fastapi.sse import ServerSentEvent
@@ -35,6 +35,9 @@ from meydan.live.events import READY, RESET, Event
 from meydan.live.fanout import Allow
 from meydan.live.hub import Hub
 from meydan.live.links import InvalidLinkError, Link, Links
+
+if TYPE_CHECKING:
+    from meydan.live.presence import Presence
 
 SWITCH = "MEYDAN_LIVE"  # "off": streams answer 503 (anything else, or unset: on)
 RETRY_MS = (2000, 6000)  # a browser waits a random time in this range before reconnecting
@@ -73,19 +76,39 @@ async def events(
     latest: bool = False,
     buffer: int = 256,
     retry_ms: int | None = None,
+    presence: "Presence | None" = None,
+    who: str | None = None,
+    name: str | None = None,
 ) -> AsyncIterator[ServerSentEvent]:
     """The stream for one watcher: `ready`, then events, with `reset` when some were missed.
     `allow` is required (a rule, or `anyone`). `latest`: a slow watcher gets only the newest
     version per thing. `retry_ms`: how long a browser waits before reconnecting (default: a random
-    2-6 s, so tabs don't all come back at the same moment)."""
+    2-6 s, so tabs don't all come back at the same moment).
+
+    `presence`: this stream is `who`'s connection (`name`: theirs, from the server). `ready` then
+    says `{connection, you, present}`: the id their routes pass to `presence.set`, who they are,
+    and who is at the places in `names` now (e.g. "presence.order"). When the stream ends they
+    leave every place after the presence's grace."""
     if retry_ms is None:
         retry_ms = random.randint(*RETRY_MS)
+    if presence is not None and not who:
+        raise ValueError("live: a stream with presence says who it is (who=)")
     hub = source if isinstance(source, Hub) else Hub.of(source)
     rule = None if allow is anyone else allow
     async with hub.subscribe(names, key=key, allow=rule, latest=latest, buffer=buffer) as sub:
-        yield ServerSentEvent(event=READY, data={}, retry=retry_ms)
-        async for event in sub:
-            yield frame(event)
+        connection = None
+        ready: dict[str, Any] = {}
+        if presence is not None:
+            connection = await presence.open(who, name)  # type: ignore[arg-type]
+            ready = {"connection": connection, "you": who,
+                     "present": presence.present(names, key, rule)}  # fmt: skip
+        try:
+            yield ServerSentEvent(event=READY, data=ready, retry=retry_ms)
+            async for event in sub:
+                yield frame(event)
+        finally:
+            if presence is not None and connection is not None:
+                presence.closed(connection)
 
 
 def link(links: Links):

@@ -6,6 +6,27 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-03
+Presence: who is at a thing now, for any thing.
+### Added
+- `meydan.live.Presence` (docs/live.md#presence-who-is-here). A place is a name and a key
+  ("order", ref); a member is who, their name (the server's), their connection and a small
+  state. `presence.set` / `leave` / `at`; events `presence.<place>.join | update | leave`.
+  Presence is tied to the live stream: when it ends, the member leaves after a 15 s grace.
+  Browsers write only on change, never on a timer. Every process keeps a replica; processes
+  say they are alive, and a connection nobody vouches for within 120 s leaves.
+- `live.web.events(..., presence=, who=, name=)`: `ready` then says `{connection, you, present}`.
+- `conversations.reader(person)`, `conversations.reader_name(conn, t, reader)`: the name from the
+  server.
+### Changed
+- Conversations' presence is meydan.live's at the place "conversation": `/observe/stream` is the
+  team's presence connection, and `POST /operator/conversations/{id}/presence` takes
+  `{connection, doing}` (no `name`: the server's). 409: no such open stream. Only the team hears
+  it.
+### Removed
+- `conversation.presence` (0.72, a tab said it every ~10 s), `conversations.presence()`,
+  `PRESENCE_TTL_S`. Upgrade: say presence on change with the stream's `connection`.
+
 ## [0.76.0] - 2026-12-03
 Something we owe a person: the agent does it at a good moment, the system makes sure.
 ### Added
