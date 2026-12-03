@@ -260,3 +260,9 @@ async def test_what_a_tool_says_the_reply_must_carry_is_added_when_the_model_lea
         out = await handler(Agent(answers("Your name, please?"), output_type=Reply))(a_turn("x"))
     assert [m.text for m in out] == ["Your name, please?"] and ctx.filled == []
     owe("outside", question)  # no turn: nothing, no error
+
+
+def test_the_model_is_told_what_its_last_reply_could_not_send():
+    reply = handler(Agent(answers("ok"), output_type=Reply))
+    told = reply.prompt(replace(a_turn("where is the card?"), left_out=("pay_link",)))
+    assert "could not be sent and never reached them: pay_link" in told

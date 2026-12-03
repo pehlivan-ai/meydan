@@ -600,13 +600,24 @@ class Reply(BaseModel):
                 messages = a.to_outbound(ctx)
             except Exception:
                 log.exception("attachment %s failed; left out", a.type)
+                _left_out(a.type)
                 continue
             if not messages:
                 log.warning("attachment %s resolved to nothing; left out", a.type)
+                _left_out(a.type)
             cards += messages
         said = {_plain(m.body or m.text) for m in cards if m.kind != "text"}
         bubbles = [b for b in self.bubbles if _plain(b) not in said]
         return [Outbound.text_message(b) for b in bubbles] + cards
+
+
+def _left_out(kind: str) -> None:
+    """An attachment of this turn's reply that could not go: the next turn is told."""
+    from meydan.observe.context import current_turn  # noqa: PLC0415
+
+    turn = current_turn()
+    if turn is not None:
+        turn.left_out.append(kind)
 
 
 def _plain(text: str | None) -> str:

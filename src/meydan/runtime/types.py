@@ -64,6 +64,9 @@ class Turn:
     # wrote again first), and what they were going to say. The agent does not do it again.
     done: Sequence[str] = ()
     unsent: Sequence[str] = ()
+    # What the agent's last reply carried that could not go (an attachment that resolved to
+    # nothing or failed): told to it, so it never says those went.
+    left_out: Sequence[str] = ()
 
     @property
     def text(self) -> str:

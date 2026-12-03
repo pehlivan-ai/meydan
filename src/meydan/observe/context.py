@@ -30,6 +30,8 @@ class TurnContext:
     # out and meydan added (`turn.replied`'s `filled`: how often a model skips them).
     owed: list = field(default_factory=list)
     filled: list[str] = field(default_factory=list)
+    # Attachments of this reply that could not go (their types): `turn.replied`'s `left_out`.
+    left_out: list[str] = field(default_factory=list)
 
     @property
     def acted(self) -> bool:

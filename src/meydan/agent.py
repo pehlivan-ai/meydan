@@ -266,6 +266,11 @@ WAITED = "You waited for more before answering: {why}"
 # A reply that was not sent because they wrote again first (meydan.runtime: supersede).
 DONE = "Already done in a reply that was not sent (they wrote again meanwhile); not again: {done}"
 UNSENT = "You were going to say this, but it was not sent: {unsent}"
+# What the last reply carried that could not go (meydan.reply: an attachment left out).
+LEFT_OUT = (
+    "Your last reply also carried this, but it could not be sent and never reached them: "
+    "{left_out}. Never say it went; attach it again only if it is still wanted."
+)
 # Something the system tells the agent about the conversation (meydan.problems, a message held
 # back): never something the person or the agent said.
 NOTE = "(System note, not from them: {note})"
@@ -329,6 +334,8 @@ class AgentHandler:
             lines.append(WAITED.format(why=why))
         if done := getattr(turn, "done", ()):
             lines.append(DONE.format(done=", ".join(done)))
+        if left_out := getattr(turn, "left_out", ()):
+            lines.append(LEFT_OUT.format(left_out=", ".join(left_out)))
         if unsent := getattr(turn, "unsent", ()):
             lines.append(UNSENT.format(unsent=" / ".join(unsent)))
         lines.extend(NOTE.format(note=n.text) for n in self._latest_notes(turn))

@@ -185,6 +185,8 @@ class Worker(_Part):
             done, unsent, superseded = await asyncio.to_thread(self._not_said, conn, key)
             if done or unsent:
                 turn = replace(turn, done=done, unsent=unsent)
+            if left_out := await asyncio.to_thread(self._left_out, conn, key):
+                turn = replace(turn, left_out=left_out)
             started_at = await asyncio.to_thread(conn.scalar, select(_clock()))
             ctx = TurnContext(uuid.uuid4(), key, turn.actor_id)
             await asyncio.to_thread(conversations.thinking, self.engine, key, ctx.turn_id)
@@ -294,13 +296,23 @@ class Worker(_Part):
         done = list(dict.fromkeys(a for each in actions if each for a in each))
         return done, [render(Outbound.from_payload(m)) for m in unsent], superseded
 
+    def _left_out(self, conn: Connection, key: uuid.UUID) -> list[str]:
+        """What the agent's last reply in this conversation could not send (`left_out`)."""
+        e = self.t.events
+        data = conn.scalar(
+            select(e.c.data).where(e.c.kind == REPLIED, e.c.subject_id == key)
+            .order_by(e.c.at.desc()).limit(1)
+        )  # fmt: skip
+        return list((data or {}).get("left_out") or [])
+
     def _replied(self, conn: Connection, turn: Turn, ctx, n: int, *, follow_up: bool) -> None:
         if n:
             emit(
                 conn, self.t, REPLIED, key=str(ctx.turn_id), subject_id=turn.conversation_id,
                 channel=turn.channel,
                 data={"turn_id": str(ctx.turn_id), "replies": n, "follow_up": follow_up,
-                      **({"filled": list(ctx.filled)} if ctx.filled else {})},
+                      **({"filled": list(ctx.filled)} if ctx.filled else {}),
+                      **({"left_out": list(ctx.left_out)} if ctx.left_out else {})},
             )  # fmt: skip
 
     async def _follow_up_turn(self, key: uuid.UUID) -> int:

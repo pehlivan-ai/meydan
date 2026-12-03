@@ -6,6 +6,14 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-03
+What a reply could not send is told to the next turn.
+### Added
+- An attachment that resolves to nothing or fails is left out as before, and now named in
+  `turn.replied` (`left_out`); the next turn's `Turn.left_out` carries it and `meydan.agent`
+  tells the model it never reached them (dev sim: a pay card left out, the agent said it was in
+  the chat).
+
 ## [0.84.0] - 2026-12-03
 The agent sees what waits, and a follow-up belongs to the newest line.
 ### Added

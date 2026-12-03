@@ -497,3 +497,24 @@ async def test_a_follow_up_decided_while_they_answer_is_not_written(db):
     await step(rt)
     assert sent(rt)[-1] == "Booked."
     assert conversation(rt).follow_up_at is None  # the hour after "shall I book it?" is gone
+
+
+async def test_what_a_reply_could_not_send_is_told_to_the_next_turn(db):
+    """Dev sim, 2026-12-02: the pay card resolved to nothing and was left out; the agent said
+    it was in the chat. The next turn is told what the last reply could not send."""
+    from meydan.observe.context import current_turn  # noqa: PLC0415
+
+    rt = setup(db, by_last_line())
+
+    async def card_left_out(turn):
+        turns.append(turn)
+        if turn.text == "send the card?":
+            current_turn().left_out.append("pay_link")
+        return [Outbound.text_message("Here it is.")]
+
+    rt.handler = card_left_out
+    receive(rt, [msg("l1", "send the card?", T0)])
+    await step(rt)
+    receive(rt, [msg("l2", "where is it?", T0 + timedelta(seconds=30))])
+    await step(rt)
+    assert tuple(turns[0].left_out) == () and tuple(turns[-1].left_out) == ("pay_link",)
