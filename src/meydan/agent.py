@@ -50,7 +50,7 @@ import inspect
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -197,6 +197,8 @@ def history(
         if not line.text and image is None:
             continue
         last = messages[-1] if messages else None
+        if line.direction == "note":  # the system's, read with what the person says next
+            line = replace(line, direction="in", text=NOTE.format(note=line.text))
         if line.direction == "in":
             bits: list[Any] = [BinaryContent(data=image[0], media_type=image[1])] if image else []
             bits += [line.text] if line.text else []
@@ -264,6 +266,9 @@ WAITED = "You waited for more before answering: {why}"
 # A reply that was not sent because they wrote again first (meydan.runtime: supersede).
 DONE = "Already done in a reply that was not sent (they wrote again meanwhile); not again: {done}"
 UNSENT = "You were going to say this, but it was not sent: {unsent}"
+# Something the system tells the agent about the conversation (meydan.problems, a message held
+# back): never something the person or the agent said.
+NOTE = "(System note, not from them: {note})"
 
 
 def said(turn: Any) -> str:
@@ -295,8 +300,10 @@ class AgentHandler:
         since: Callable[[Any], datetime | None] | None = None,
         images: bool = False,
         history_images: int = 0,
+        problems: Any = None,
     ):
         self.agent = agent
+        self.problems = problems  # meydan.problems.Policy: which problems the agent reads
         self.images, self.history_images = images, history_images
         self.engine, self.tables = engine, tables
         self.deps, self.clock, self.now, self.said = deps, clock, now, said
@@ -321,6 +328,7 @@ class AgentHandler:
             lines.append(DONE.format(done=", ".join(done)))
         if unsent := getattr(turn, "unsent", ()):
             lines.append(UNSENT.format(unsent=" / ".join(unsent)))
+        lines.extend(NOTE.format(note=n.text) for n in self._latest_notes(turn))
         text = self.said(turn) if self.said is not None else (said(turn) or NO_TEXT)
         return f"{text}\n\n(" + "\n".join(lines) + ")" if lines else text
 
@@ -359,16 +367,33 @@ class AgentHandler:
             return self._messages(output, turn)
         return output.outbound()
 
-    def history(self, turn: Any) -> list[ModelMessage]:
-        """The conversation so far, as the model is given it. None without a database."""
+    def _lines(self, turn: Any) -> list[Any]:
+        """The transcript this turn reads (meydan.runtime.conversation), from `since` on."""
         if self.engine is None:
             return []
         from meydan.runtime.conversation import transcript  # noqa: PLC0415
 
         with self.engine.connect() as conn:
-            lines = transcript(conn, self.tables, turn.conversation_id, self.history_lines)
+            lines = transcript(conn, self.tables, turn.conversation_id, self.history_lines,
+                               problems=self.problems)  # fmt: skip
         start = self.since(turn) if self.since is not None else None
-        lines = [line for line in lines if start is None or line.at > start]
+        return [line for line in lines if start is None or line.at > start]
+
+    @staticmethod
+    def _split(lines: list[Any]) -> tuple[list[Any], list[Any]]:
+        """The lines, and the notes after the last thing said: those go with this turn's
+        message (a history ends with what was said)."""
+        n = len(lines)
+        while n and lines[n - 1].direction == "note":
+            n -= 1
+        return lines[:n], lines[n:]
+
+    def _latest_notes(self, turn: Any) -> list[Any]:
+        return self._split(self._lines(turn))[1]
+
+    def history(self, turn: Any) -> list[ModelMessage]:
+        """The conversation so far, as the model is given it. None without a database."""
+        lines, _ = self._split(self._lines(turn))
         keys = [x.media for x in lines if x.media and x.direction == "in"]
         recent = keys[-self.history_images :] if self.images and self.history_images else []
         return history(lines, self._load(recent) if recent else None)
@@ -479,6 +504,7 @@ def handler(agent: Any, **options: Any) -> AgentHandler:
     that there was none), `messages(output, turn)` (what a reply sends; left out: its bubbles),
     `history_lines`, `timeout_s`, `since(turn)` (no history before this moment), `images` (the
     turn's photos go to the model; only for a model that reads images) and `history_images` (the
-    last N photos of the history too). `now`, `said` and
+    last N photos of the history too), `problems` (a meydan.problems.Policy: the problems the
+    agent reads as notes in the conversation). `now`, `said` and
     `messages` may read the app's database: they run off the event loop."""
     return AgentHandler(agent, **options)

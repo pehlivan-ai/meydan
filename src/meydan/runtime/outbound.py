@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import Connection, func, insert, literal, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from meydan import conversations
+from meydan import conversations, problems
 from meydan.channels.base import Choice, Outbound, SendError
 from meydan.runtime import templates
 from meydan.runtime.types import _clock, _Part
@@ -165,6 +165,7 @@ class Outbox(_Part):
         forgotten now; elsewhere a delivery receipt forgets it (inbound)."""
         status = values.get("status")
         if status == "dead":
+            problems.not_delivered(conn, self.t, row, values.get("last_error"))
             if queue_fallback(conn, self.t, row) and "message" in values:
                 values["message"] = {k: v for k, v in values["message"].items() if k != "fallback"}
         elif status == "sent" and "delivered" not in self.rt.rules.of(row["channel"]).receipts:

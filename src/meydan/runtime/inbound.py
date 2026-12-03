@@ -9,7 +9,7 @@ from datetime import timedelta
 from sqlalchemy import Connection, case, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from meydan import conversations
+from meydan import conversations, problems
 from meydan.channels.base import REACTION, Inbound, StatusUpdate, TemplateUpdate
 from meydan.runtime import identity, ingest, templates
 from meydan.runtime.follow_up import drop as drop_follow_up
@@ -191,4 +191,5 @@ class Receiver(_Part):
             forget_fallback(conn, self.t, mine)
         elif s.status == "failed":
             for row in conn.execute(select(o).where(mine, o.c.status == "failed")).mappings():
+                problems.not_delivered(conn, self.t, row, s.error)
                 queue_fallback(conn, self.t, dict(row))

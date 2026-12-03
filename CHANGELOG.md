@@ -6,6 +6,28 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-03
+meydan.problems: what went wrong, named and written down; the app says whether the agent knows.
+
+Purpose: what an agent reads of a conversation and the conversation that took place should not
+drift apart, and closing that belongs in one shared piece of the framework; what an agent need
+not know stays out of it. This release closes a second gap: messages that never reached the
+person. docs/problems.md.
+### Added
+- `meydan.problems`: `kind(name, about)` (a dotted name, its owner's prefix first), `record`,
+  `Kind.error()` (a problem raised as `ProblemError`), `Policy({kind or "prefix.*": Known(agent=
+  "note")})`. meydan's first kind: `message.not_delivered`, recorded once per message by the
+  sender (a dead letter) and the receipt handler (`failed`).
+- Table `meydan_problems` (`at`, `kind`, `source`, `subject`, `conversation_id`, `message_id`,
+  `detail`). Upgrade: generate a migration (it adds the table).
+- `meydan.agent.handler(problems=)`: the problems the agent reads, as
+  `(System note, not from them: ...)` with what the person says next.
+### Changed
+- `transcript`: our messages are lines only when on their way or there (`pending`, `sent`,
+  `delivered`, `read`); failed, dead, cancelled and superseded ones are not. A held one (a
+  template in review) is a note, `direction="note"`; so are the problems the policy lets the
+  agent know (`transcript(problems=)`).
+
 ## [0.82.0] - 2026-12-03
 Forms work with an agent: the next question is always asked.
 ### Added

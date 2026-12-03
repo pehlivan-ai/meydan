@@ -60,6 +60,7 @@ CLAIM_END_REASONS = ("revoked", "superseded", "dismissed", "expired")
 CONVERSATION_KINDS = ("direct", "thread", "group")
 PARTICIPANT_ROLES = ("self", "peer", "observer")
 TURN_STATUSES = ("replied", "failed", "gave_up", "superseded")
+PROBLEM_SOURCES = ("model", "channel", "provider", "app")
 DELIVERY_STATUSES = ("pending", "sent", "gone", "failed")
 COST_SOURCES = ("provider", "estimate", "mixed")
 # pending: to be handled; done: handled; ignored: no handler for its type (kept, visible);
@@ -117,6 +118,7 @@ class RuntimeTables:
     events: Table
     event_subscriptions: Table
     event_deliveries: Table
+    problems: Table
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -832,12 +834,31 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
     )
     Index(f"ix_{prefix}event_deliveries_event", event_deliveries.c.event_id)
 
+    # What went wrong (meydan.problems): one row per problem, named by its kind; the app's policy
+    # says who knows. A message that did not reach the person is one (`message_id`).
+    problems = Table(
+        f"{prefix}problems",
+        metadata,
+        id_col(),
+        now_col("at"),
+        Column("kind", String(120), nullable=False),  # "message.not_delivered", "myapp.x"
+        Column("source", String(20), nullable=False),
+        Column("subject", String(255)),  # what it is about, the app's words: "checkout:<id>"
+        Column("conversation_id", UUID(as_uuid=True), ref("conversations")),
+        Column("message_id", UUID(as_uuid=True), ref("outbox")),  # our message it is about
+        Column("detail", JSONB(none_as_null=True)),  # for the team: a channel's code, a reason
+        CheckConstraint(_in("source", PROBLEM_SOURCES), name="source"),
+        CheckConstraint("kind ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$'", name="kind"),
+    )
+    Index(f"ix_{prefix}problems_conversation", problems.c.conversation_id, problems.c.at)
+    Index(f"ix_{prefix}problems_at", problems.c.at)
+
     # What each table holds (meydan.data): people's tables never leave; only our own words
     # (touchpoints, templates) may cross into a simulation.
     personal = (actors, identities, claims, conversations, participants, inbox, outbox, turns,
                 grants, audit, access_outbox, access_state, expectations, operator_reads,
                 operator_holds, notify_subscriptions, notifications, media, media_blobs,
-                media_uploads, bridge_events, events)  # fmt: skip
+                media_uploads, bridge_events, events, problems)  # fmt: skip
     data.classify(personal, data.personal())
     data.classify((sign_ins, sessions, connection_credentials), data.secret())
     data.classify((usage, endpoints, notify_deliveries, connections, bridge_rejections,
@@ -879,4 +900,5 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         events=events,
         event_subscriptions=event_subscriptions,
         event_deliveries=event_deliveries,
+        problems=problems,
     )
