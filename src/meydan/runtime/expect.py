@@ -234,6 +234,45 @@ def complete(
         .where(e.c.token_hash == _hash(token))
         .with_for_update()
     ).first()
+    return _complete(conn, t, row, kind=kind, answer=answer, by=by, evidence=evidence)
+
+
+def complete_by_key(
+    conn: Connection,
+    t: RuntimeTables,
+    *,
+    kind: str,
+    key: str,
+    answer: str,
+    by: uuid.UUID | None = None,
+    evidence: dict[str, Any] | None = None,
+) -> Expectation:
+    """Complete the live expectation of this kind and key, from our own side: something we
+    owe that the agent (a tool) or the team (a console action) has just done, so nobody holds
+    a token. The same states and checks as `complete`; `by` is who did it. NotCompletedError
+    "unknown" when none of this kind and key is live (never made, or closed: answered,
+    cancelled, expired)."""
+    e = t.expectations
+    row = conn.execute(
+        select(e, (e.c.expires_at > _now()).label("live"))
+        .where(e.c.kind == kind, e.c.key == key, e.c.state == "pending")
+        .order_by(e.c.created_at.desc())
+        .limit(1)
+        .with_for_update()
+    ).first()
+    return _complete(conn, t, row, kind=kind, answer=answer, by=by, evidence=evidence)
+
+
+def _complete(
+    conn: Connection,
+    t: RuntimeTables,
+    row: Any,
+    *,
+    kind: str,
+    answer: str,
+    by: uuid.UUID | None,
+    evidence: dict[str, Any] | None,
+) -> Expectation:
     if row is None or row.kind != kind:
         raise NotCompletedError("unknown")
     exp = Expectation.of(row)

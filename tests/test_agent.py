@@ -6,7 +6,7 @@ import threading
 import uuid
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from pydantic_ai import Agent
@@ -14,7 +14,7 @@ from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from meydan.agent import as_tool, handler, history
+from meydan.agent import LOOK_AGAIN_MIN, Quiet, as_tool, handler, history
 from meydan.channels.base import Address, Inbound, Outbound
 from meydan.clock import TR, Clock
 from meydan.observe import TurnContext, turn_scope
@@ -199,12 +199,40 @@ async def test_the_apps_hooks_run_off_the_event_loop():
 async def test_the_model_is_told_why_a_turn_runs_when_something_chose_its_time():
     reply = handler(Agent(answers("Hello"), output_type=Reply))
     looking = replace(a_turn("x"), messages=(), why="follow up (their_move): we offered a slot")
-    assert reply.prompt(looking) == (
+    assert reply.prompt(looking).startswith(
         "(No new message from them: you are looking at the conversation again on your own. "
-        "follow up (their_move): we offered a slot)"
+        "follow up (their_move): we offered a slot Write only if it helps them now;"
     )
     held = replace(a_turn("and"), why="in_pieces, until 19:42: mid-sentence")
     assert reply.prompt(held) == (
         "and\n\n(You waited for more before answering: in_pieces, until 19:42: mid-sentence)"
     )
     assert reply.prompt(replace(a_turn("court 5?"), why="send: a question")) == "court 5?"
+
+
+async def test_looking_again_on_its_own_it_may_stay_quiet_and_say_when_to_look_again():
+    """Only with no new message from them (a follow-up): Quiet sends nothing; its look_again goes
+    on the turn, no sooner than LOOK_AGAIN_MIN. A turn answering a message never gets Quiet."""
+    offered: list[list[str]] = []
+
+    def model(messages, info):
+        offered.append([o.name for o in info.output_tools])
+        quiet = next((o for o in info.output_tools if "Quiet" in o.name), None)
+        if quiet is None:
+            return ModelResponse(
+                parts=[ToolCallPart(info.output_tools[0].name, {"bubbles": ["hi"]})]
+            )
+        args = {"why": "they said they'd think", "look_again": "1m"}
+        return ModelResponse(parts=[ToolCallPart(quiet.name, args)])
+
+    reply = handler(Agent(FunctionModel(model), output_type=Reply))
+    assert [m.text for m in await reply(a_turn("selam"))] == ["hi"]
+    assert not any("Quiet" in n for n in offered[-1])
+    ctx = TurnContext(uuid.uuid4(), uuid.uuid4(), ACTOR)
+    with turn_scope(ctx):
+        out = await reply(replace(a_turn("x"), messages=(), why="follow up: we offered"))
+    assert out == [] and any("Quiet" in n for n in offered[-1])
+    at, why = ctx.look_again
+    assert at - datetime.now(UTC) > LOOK_AGAIN_MIN - timedelta(seconds=5)
+    assert "they said they'd think" in why
+    assert Quiet(why="x").look_again is None

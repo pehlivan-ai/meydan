@@ -5,6 +5,7 @@ import uuid
 from collections.abc import Iterator
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -20,6 +21,9 @@ class TurnContext:
     # What changed during the turn (`acted`): told to the next turn if this one's reply is not
     # sent because the person wrote again.
     actions: list[str] = field(default_factory=list)
+    # A turn that looked again on its own and sent nothing may say when to look again
+    # (meydan.agent.Quiet): the runtime sets that follow-up instead of dropping it.
+    look_again: tuple[datetime, str] | None = None
 
     @property
     def acted(self) -> bool:

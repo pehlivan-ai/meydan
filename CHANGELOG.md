@@ -6,6 +6,21 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-03
+Something we owe a person: the agent does it at a good moment, the system makes sure.
+### Added
+- `meydan.runtime.expect.complete_by_key(conn, t, kind=, key=, answer=, by=, evidence=)`: complete
+  the live expectation of a kind and key from our own side (the agent's tool, the team's
+  action), no token. docs/expect.md has the recipe: an expectation as something we owe, the
+  agent's tool completes it, `on_close` runs the app's handling (the system does it, the agent
+  is woken, or both).
+- `meydan.agent.Quiet`: looking again on its own (a follow-up turn, no new message from them),
+  the agent may send nothing and say when to look again (`look_again`, no sooner than
+  `LOOK_AGAIN_MIN`, 10 minutes); the runtime keeps that as the conversation's follow-up instead
+  of dropping it (`TurnContext.look_again`). A message from the person is always answered.
+### Changed
+- The follow-up turn's prompt says: write only if it helps them now, otherwise Quiet.
+
 ## [0.75.0] - 2026-12-03
 Timing has no default: the app says its ways to wait.
 ### Changed

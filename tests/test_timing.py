@@ -14,7 +14,7 @@ from sqlalchemy import select, update
 from meydan.channels.base import Outbound
 from meydan.observe import acted
 from meydan.rules import DEFAULT
-from meydan.runtime import Runtime, RuntimeConfig, Turn
+from meydan.runtime import Runtime, RuntimeConfig, Turn, follow_up
 from meydan.timing import (
     Kind,
     Line,
@@ -376,3 +376,26 @@ async def test_without_follow_ups_a_time_they_name_is_answered_and_never_looked_
     await step(rt)
     assert sent(rt) == ["got: I'll look tonight"]
     assert conversation(rt).follow_up_at is None
+
+
+async def test_a_quiet_look_sends_nothing_and_sets_the_next_look_it_asked_for(db):
+    """meydan.agent.Quiet: a follow-up turn that sends nothing and says when to look again keeps
+    the conversation's follow-up at that time instead of dropping it."""
+    from meydan.observe.context import current_turn  # noqa: PLC0415
+
+    rt = setup(db, by_last_line())
+    receive(rt, [msg("w1", "any court free on saturday?", T0)])
+    await step(rt)
+    later = datetime.now(ZoneInfo("UTC")) + timedelta(hours=2)
+
+    async def quiet(turn):
+        current_turn().look_again = (later, "looking again (quiet before: they'll think)")
+        return []
+
+    before = len(sent(rt))
+    rt.handler = quiet
+    with rt.engine.begin() as c:
+        follow_up(c, rt.t, conversation(rt).id, datetime.now(ZoneInfo("UTC")), "we offered")
+    await step(rt)
+    _, at, why = conversation(rt)
+    assert len(sent(rt)) == before and at == later and why.startswith("looking again")

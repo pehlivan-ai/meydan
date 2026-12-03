@@ -40,12 +40,51 @@ Button payloads are `expect:<token>:<option>`; only the token's hash is stored.
 6. The option is one of its options.
 
 ## Completed from outside a conversation
+`complete_by_key(conn, tables, kind=, key=, answer=, by=, evidence=)`: the live expectation of
+this kind and key, completed from our own side (the agent's tool, the team), with no token; the
+same states and checks. NotCompletedError "unknown" when none is live.
+
 `complete(conn, tables, token, kind=, answer=, by=, evidence=)`: an event from an outside system
 carries the token it was given (a reference in a payment link) and completes the expectation,
 once, with the same states and checks as a button answer (known token of this kind, pending, in
 time, one of its options). `evidence` (the event's id) is kept in its data. A late one raises and
 is closed by the sweep, which runs `on_close`. Raises `NotCompletedError(reason)`. See
 docs/bridges.md.
+
+## Something we owe: the agent does it, the system makes sure
+Some things are owed to a person: a payment card after they sign up, the place and time on the
+day. An agent talking to them is the best judge of *when* (after it answered their question,
+together with the next step). But an agent can forget, a conversation can stop, and some things
+may not be left to a model's judgment. The pattern: **the agent does it at a good moment; if it
+doesn't, the app's chosen handling runs at a set time; either way the agent knows.** It is a race
+between the two (workflow pattern Deferred Choice, WCP-16; BPMN's interrupting boundary timer;
+"wait for an event, with a timeout" in Inngest's `waitForEvent` or Temporal's `condition`).
+
+meydan has no separate module for it: an expectation is the record, waiting on our side.
+
+| Part | How |
+|---|---|
+| Owed, by a time, once | `expect(conn, t, kind="card", channel=..., options=("sent",), ttl=..., key="booking:<id>")`, usually from a bus subscriber on the fact that makes it owed |
+| The agent does it | a tool of the app's that does the one thing (the app's code makes the message, never the model), then `complete_by_key(conn, t, kind=, key=, answer="sent", by=actor)` |
+| The team does it | the same, from a console action |
+| The agent knows | the app puts `pending(conn, t, kind, key)` (still owed, until when) and what was done in the turn's context, so the model never guesses |
+| Its time comes | the sweep closes it as `expired` and runs the kind's `on_close`: the app's handling |
+
+What `on_close` does is the app's choice, per kind. Three common ones, built from parts meydan has:
+
+- **The system does it:** send it (one outbox `ref`, so it goes once whoever sends it). Before
+  that, ask the state again: still owed (paid meanwhile?), possible now (the provider ready?).
+  Not possible yet: `expect` again with a short `ttl`. A turn in progress
+  (`meydan.runtime.reach.busy`): `expect` again for a few seconds, so it goes right after the
+  agent's reply.
+- **The agent is woken:** `follow_up(conn, t, conversation_id, at, why)` with why saying what is
+  owed. The agent looks again on its own and decides: do it, or stay quiet and look again later
+  (`meydan.agent.Quiet`, docs/hold.md).
+- **Both:** wake the agent first (`on_close` sets a follow-up and a second expectation); if the
+  second expires too, the system does it.
+
+Some are only the system's (a notice that must be read before a step); some are only the
+agent's (a word of welcome nobody should send blindly). The app decides per kind.
 
 ## Not here (yet)
 - Groups (first N of many, backfill): an Aggregator over several asks, with the planner.

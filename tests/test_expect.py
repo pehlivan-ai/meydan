@@ -15,13 +15,16 @@ from meydan.runtime import Runtime, RuntimeConfig
 from meydan.runtime.expect import (
     Expectations,
     Handler,
+    NotCompletedError,
     PendingError,
     Replies,
     ask,
     cancel,
+    complete_by_key,
     expect,
     get,
 )
+from meydan.runtime.identity import new_actor
 
 PHONE, OTHER = "+905550000001", "+905550000009"
 ENDPOINT = Address("wa-pnid", "222")
@@ -186,3 +189,28 @@ def test_expect_without_sending(db):
             c, t, kind="rsvp", channel="whatsapp", options=("yes", "no"), ttl=timedelta(hours=1)
         )
         assert exp.identity_id is None and len(token) > 10
+
+
+def test_something_we_owe_is_completed_by_its_key_from_our_side(db):
+    """A thing owed to someone (a card the agent may send at a good moment): the agent's tool
+    or the team completes it by its key, no token; once; the sweep would run the fallback."""
+    engine, t = db
+    with engine.begin() as c:
+        actor = new_actor(c, t, "person")
+        exp, _ = expect(
+            c, t, kind="card", channel="whatsapp", options=("sent",), ttl=timedelta(minutes=5),
+            key="booking:1",
+        )  # fmt: skip
+        done = complete_by_key(c, t, kind="card", key="booking:1", answer="sent", by=actor)
+        assert (done.id, done.state, done.answer, done.answered_by) == (
+            exp.id,
+            "answered",
+            "sent",
+            actor,
+        )
+        with pytest.raises(NotCompletedError) as again:
+            complete_by_key(c, t, kind="card", key="booking:1", answer="sent")
+        assert again.value.reason == "unknown"  # none live any more
+        with pytest.raises(NotCompletedError) as other:
+            complete_by_key(c, t, kind="other", key="booking:1", answer="sent")
+        assert other.value.reason == "unknown"

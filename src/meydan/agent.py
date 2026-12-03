@@ -49,9 +49,10 @@ import functools
 import inspect
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from pydantic import BaseModel, Field
 from pydantic_ai import RunContext, Tool
 from pydantic_ai.messages import (
     BinaryContent,
@@ -64,7 +65,7 @@ from pydantic_ai.messages import (
 
 from meydan.channels.base import Outbound, describe, seen_kind
 from meydan.clock import Clock
-from meydan.observe.context import acted
+from meydan.observe.context import acted, current_turn
 from meydan.runtime.conversation import Said
 from meydan.tools import ToolContext, ToolError
 
@@ -234,8 +235,25 @@ NOW_NOTE = (
 NO_TEXT = "(a message with no text: a photo, a voice note)"
 # A turn with no new message (meydan.runtime.follow_up): the model is told why it writes now.
 FOLLOW_UP = (
-    "(No new message from them: you are looking at the conversation again on your own. {why})"
+    "(No new message from them: you are looking at the conversation again on your own. {why} "
+    "Write only if it helps them now; otherwise answer Quiet: nothing is sent, and you may say "
+    "when to look again.)"
 )
+LOOK_AGAIN_MIN = timedelta(minutes=10)  # a quiet look sets the next one no sooner than this
+
+
+class Quiet(BaseModel):
+    """Send nothing now: writing would not help them yet (only when looking again on your own,
+    with no new message from them). Their next message always gets an answer."""
+
+    why: str = Field(description="a few words on why nothing is sent now, written first")
+    look_again: str | None = Field(
+        None,
+        description="when to look again if they still haven't written, as '30m', '2h', '1d'; "
+        "none: not again (their next message decides)",
+    )
+
+
 WAITED = "You waited for more before answering: {why}"
 # A reply that was not sent because they wrote again first (meydan.runtime: supersede).
 DONE = "Already done in a reply that was not sent (they wrote again meanwhile); not again: {done}"
@@ -359,9 +377,11 @@ class AgentHandler:
         from meydan import observe  # noqa: PLC0415
 
         prompt = self.prompt(turn) if prompt is None else prompt
+        # Looking again on its own (no new message): it may also stay quiet (Quiet).
+        more = {} if turn.messages else {"output_type": [self.agent.output_type, Quiet]}
         async with asyncio.timeout(self.timeout_s):
             result = await self.agent.run(
-                prompt, deps=self.deps(turn), message_history=list(history)
+                prompt, deps=self.deps(turn), message_history=list(history), **more
             )
         observe.record_run(result)
         return result
@@ -372,7 +392,25 @@ class AgentHandler:
         past = await asyncio.to_thread(self.history, turn)
         prompt = await asyncio.to_thread(self.content, turn)
         result = await self.run(turn, past, prompt)
+        if isinstance(result.output, Quiet):
+            quiet(result.output)
+            return []
         return await asyncio.to_thread(self.messages, result.output, turn)
+
+
+def quiet(q: Quiet) -> None:
+    """A quiet look: nothing sent; when it says so, the next look goes on the turn (the runtime
+    sets it as the conversation's follow-up), no sooner than LOOK_AGAIN_MIN."""
+    from meydan.timing import duration  # noqa: PLC0415 (timing imports the runtime)
+
+    ctx = current_turn()
+    try:
+        after = duration(q.look_again)
+    except ValueError:
+        after = None
+    if ctx is not None and after is not None:
+        at = datetime.now(UTC) + max(after, LOOK_AGAIN_MIN)
+        ctx.look_again = (at, f"looking again (quiet before: {q.why})"[:500])
 
 
 def handler(agent: Any, **options: Any) -> AgentHandler:

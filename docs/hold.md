@@ -16,6 +16,12 @@ worker runs a turn with no messages and `Turn.why`; a message arriving during it
 unless the turn acted. A follow-up that fails is recorded and dropped, never retried. Each turn
 that sends something records `turn.replied` (`meydan.bus`).
 
+Looking again, the agent may stay quiet (`meydan.agent.Quiet`, only in a turn with no new
+message from them): nothing is sent, and its `look_again` ("30m", "2h") becomes the
+conversation's next follow-up, no sooner than `LOOK_AGAIN_MIN` (10 minutes); without it the
+follow-up is dropped. A message from them is always answered (their next message drops the
+follow-up and decides).
+
 ## When a turn starts
 
 | Step | Setting |

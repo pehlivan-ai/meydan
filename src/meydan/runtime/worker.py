@@ -24,6 +24,7 @@ from meydan.observe.context import TurnContext, turn_scope
 from meydan.observe.record import write_turn
 from meydan.runtime.failures import Failure, classify
 from meydan.runtime.follow_up import drop as drop_follow_up
+from meydan.runtime.follow_up import follow_up
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import Turn, _clock, _Part
 
@@ -346,7 +347,10 @@ class Worker(_Part):
                         to=turn.sender.value, recipient_identity_id=turn.sender_identity_id,
                         messages=replies, turn_id=ctx.turn_id, author="agent",
                     )  # fmt: skip
-                drop_follow_up(conn, self.t, key)
+                if ctx.look_again is not None:  # it stayed quiet and said when to look again
+                    follow_up(conn, self.t, key, *ctx.look_again)
+                else:
+                    drop_follow_up(conn, self.t, key)
                 write_turn(
                     conn, self.t, ctx, channel=turn.channel, started_at=started_at,
                     status="replied", messages_in=0, messages_out=len(replies),
