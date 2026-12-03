@@ -171,3 +171,67 @@ def test_a_text_question_is_left_to_the_agent(world):
             rt.t.identities.c.value == PHONE))  # fmt: skip
         assert forms.ask(conn, SIGNUP.name, "signup:3", identity_id=identity,
                          channel="whatsapp") is None  # the name comes first: words  # fmt: skip
+
+
+def test_with_an_agent_the_open_form_is_in_its_view_and_a_text_question_is_owed(world):
+    """docs/forms.md, "With an agent": the next question is in the turn's view, with who asks
+    it; begun or after the agent's answer, a text question is owed to the reply (meydan adds it
+    when the reply asks nothing), a choice is not (buttons follow the reply)."""
+    import uuid  # noqa: PLC0415
+
+    from meydan.observe import TurnContext, turn_scope  # noqa: PLC0415
+
+    rt, forms, app = world
+    with rt.engine.begin() as conn:
+        [line] = forms.context(conn, SIGNUP.name, "signup:4", title="Signup")
+        assert "answered nothing yet" in line and '"Your name and surname?"' in line
+        assert "you ask it" in line
+        turn = TurnContext(uuid.uuid4(), uuid.uuid4(), None)
+        with turn_scope(turn):
+            forms.begin(conn, SIGNUP.name, "signup:4")
+        [owed] = turn.owed
+        assert owed.message.text == "Your name and surname?" and not owed.said("Great, go!")
+        turn = TurnContext(uuid.uuid4(), uuid.uuid4(), None)
+        with turn_scope(turn):
+            forms.give(conn, SIGNUP.name, "signup:4", "name", "Ada Lovelace", surface="agent")
+        assert turn.owed == []  # the level: a choice
+        [line] = forms.context(conn, SIGNUP.name, "signup:4")
+        assert "answered name" in line and "comes as buttons" in line
+        for key, value in (("level", "Advanced"), ("size", "M")):
+            forms.give(conn, SIGNUP.name, "signup:4", key, value, surface="page")
+        assert forms.context(conn, SIGNUP.name, "signup:4") == []  # nothing required left
+
+
+async def test_after_the_agents_answer_the_next_choice_goes_as_buttons_once(world):
+    """The agent's tool gave the name: the level goes as buttons right after its reply, once,
+    from the runtime the forms are bound to; `form.asked` says meydan asked it."""
+    rt, forms, app = world
+
+    async def nothing(turn):
+        return []
+
+    rt2 = Runtime(rt.engine, rt.t, FakeChannel(), nothing,
+                  RuntimeConfig(debounce_s=0, max_wait_s=0, chars_per_second=1e9,
+                                presence="instant"),
+                  expect=Expectations(rt.t, {fm.KIND: forms.handler()}),
+                  subscribers=forms.subscribers())  # fmt: skip
+    forms.bind(rt2)
+    receive(rt2, [msg("w5", "hello", T0, sender=PHONE)])
+    await rt2.work_once()
+    with rt2.engine.begin() as conn:
+        cl, i = rt2.t.claims, rt2.t.inbox
+        actor = conn.scalar(
+            select(cl.c.actor_id).join(i, i.c.sender_identity_id == cl.c.identity_id).limit(1)
+        )
+        forms.give(conn, SIGNUP.name, "signup:5", "name", "Ada Lovelace", surface="agent",
+                   by=actor)  # fmt: skip
+        forms.give(conn, SIGNUP.name, "signup:5", "name", "Ada Lovelace", surface="agent",
+                   by=actor)  # fmt: skip
+    for _ in range(3):
+        await rt2.bus_once()
+    o, e = rt2.t.outbox, rt2.t.events
+    with rt2.engine.connect() as conn:
+        texts = [m["text"] for m in conn.scalars(select(o.c.message)).all()]
+        asked = conn.scalars(select(e.c.data).where(e.c.kind == "form.asked")).all()
+    assert sum(t.startswith("Your level?") for t in texts) == 1
+    assert [a["key"] for a in asked] == ["level"]

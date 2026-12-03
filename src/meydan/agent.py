@@ -47,8 +47,10 @@ Requires the `llm` extra (and `runtime`, for `handler`).
 import asyncio
 import functools
 import inspect
+import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -399,7 +401,55 @@ class AgentHandler:
         if isinstance(result.output, Quiet):
             quiet(result.output)
             return []
-        return await asyncio.to_thread(self.messages, result.output, turn)
+        out = await asyncio.to_thread(self.messages, result.output, turn)
+        return filled(out)
+
+
+@dataclass(frozen=True)
+class Owed:
+    key: str
+    message: Outbound
+    said: Callable[[str], bool]
+
+
+def _folded(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text.casefold()).split())
+
+
+def owe(key: str, message: Outbound, said: Callable[[str], bool] | None = None) -> None:
+    """For a tool: this turn's reply must carry `message` (a form's next question, a required
+    notice). Once the model has replied, meydan adds it after the reply unless `said(text)`, read
+    on the reply's text, says it is there already (default: its words appear in the reply, any
+    case and punctuation). `key` names it: one per key and turn, a later one replaces it (a form
+    answered twice in a turn owes only its newest next question). The keys meydan had to add go
+    in `turn.replied` as `filled`, to see how often a model leaves them out. Outside a turn
+    (a test, an eval): nothing."""
+    ctx = current_turn()
+    if ctx is None:
+        return
+    words = _folded(message.text)
+    ctx.owed[:] = [o for o in ctx.owed if o.key != key]
+    ctx.owed.append(Owed(key, message, said or (lambda text: words in _folded(text))))
+
+
+def settled(key: str) -> None:
+    """What was owed under `key` is no longer owed (a form completed in the same turn)."""
+    ctx = current_turn()
+    if ctx is not None:
+        ctx.owed[:] = [o for o in ctx.owed if o.key != key]
+
+
+def filled(out: list[Outbound]) -> list[Outbound]:
+    """The reply with what the turn owes and the reply did not say, added at its end."""
+    ctx = current_turn()
+    if ctx is None or not ctx.owed:
+        return out
+    text = "\n".join(m.text for m in out if m.text)
+    for o in ctx.owed:
+        if not o.said(text):
+            out.append(o.message)
+            ctx.filled.append(o.key)
+    return out
 
 
 def quiet(q: Quiet) -> None:

@@ -236,3 +236,27 @@ async def test_looking_again_on_its_own_it_may_stay_quiet_and_say_when_to_look_a
     assert at - datetime.now(UTC) > LOOK_AGAIN_MIN - timedelta(seconds=5)
     assert "they said they'd think" in why and ctx.quiet == "they said they'd think"
     assert Quiet(why="x").look_again is None
+
+
+async def test_what_a_tool_says_the_reply_must_carry_is_added_when_the_model_leaves_it_out():
+    """A form's next question (a tool's `owe`): the model said "Great, let's start" and nothing
+    more (dev sim, 2026-12-03): meydan adds the question and names it in `filled`. A reply that
+    says it already (any case, punctuation) gets nothing more; `said` decides when given."""
+    from meydan.agent import owe  # noqa: PLC0415
+
+    question = Outbound.text_message("What name shall we register you under?")
+    for bubbles, added in ((["Great, let's start."], True),
+                           (["Great. what name shall we register you under"], False)):  # fmt: skip
+        ctx = TurnContext(uuid.uuid4(), uuid.uuid4(), ACTOR)
+        with turn_scope(ctx):
+            owe("form:full_name", Outbound.text_message("An older question?"))
+            owe("form:full_name", question)  # the newest replaces it
+            out = await handler(Agent(answers(*bubbles), output_type=Reply))(a_turn("yes"))
+        assert (out[-1].text == question.text) is added
+        assert ctx.filled == (["form:full_name"] if added else [])
+    ctx = TurnContext(uuid.uuid4(), uuid.uuid4(), ACTOR)
+    with turn_scope(ctx):
+        owe("form:full_name", question, said=lambda text: "?" in text)
+        out = await handler(Agent(answers("Your name, please?"), output_type=Reply))(a_turn("x"))
+    assert [m.text for m in out] == ["Your name, please?"] and ctx.filled == []
+    owe("outside", question)  # no turn: nothing, no error

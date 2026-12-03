@@ -299,7 +299,8 @@ class Worker(_Part):
             emit(
                 conn, self.t, REPLIED, key=str(ctx.turn_id), subject_id=turn.conversation_id,
                 channel=turn.channel,
-                data={"turn_id": str(ctx.turn_id), "replies": n, "follow_up": follow_up},
+                data={"turn_id": str(ctx.turn_id), "replies": n, "follow_up": follow_up,
+                      **({"filled": list(ctx.filled)} if ctx.filled else {})},
             )  # fmt: skip
 
     async def _follow_up_turn(self, key: uuid.UUID) -> int:

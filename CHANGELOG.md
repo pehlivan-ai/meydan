@@ -6,6 +6,25 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-03
+Forms work with an agent: the next question is always asked.
+### Added
+- meydan.forms with an agent (docs/forms.md, "With an agent"): `Forms.context` puts the open
+  form in the turn's view (answered keys, the next question, its kind and who asks it); after
+  the agent's tool gives an answer (or `Forms.begin`), the next question is asked by its kind:
+  a text one is owed to the reply and added when the reply asks no question, a choice goes as
+  buttons right after the reply, once (`Forms.subscribers`, `Forms.bind`; fact `form.asked`).
+  `form.answered` carries `by`; new fact `form.begun`.
+- `meydan.agent.owe(key, message, said=None)`: a tool says this turn's reply must carry a
+  message; after the model replies, meydan adds it unless `said` (default: its words appear)
+  finds it. `turn.replied` names what was added (`filled`). docs/expect.md, "Inside one turn".
+### Changed
+- `meydan.bus`: subscribers are drained side by side, each in its own order: a slow one (a
+  model deciding when to answer, 20 s) no longer holds back another (a form's buttons due right
+  after a reply, a pay card, "seen").
+- A bubble that only repeats what a card of the same reply says (a choices question, a link's
+  text) is left out; `Choices.question` tells the model no bubble says it again.
+
 ## [0.81.0] - 2026-12-03
 meydan.visual: structure, not skin.
 ### Added

@@ -12,14 +12,21 @@ them, is the app's too.
   (kind `form`): a press is checked like any other (token, who was asked, in time, once), and
   `handler()` gives it, then asks the next. A text question is the agent's to ask.
 
-Facts (meydan.bus) in the change's transaction, data {form, subject}: `form.answered` (+ key and
-surface, never the value), `form.completed`.
+With an agent (docs/forms.md, "With an agent"): `context` puts the open form in the turn's view;
+after the agent's tool gives an answer (or `begin`), the next question is asked by its kind: a
+text one is owed to this turn's reply (meydan.agent.owe), a choice goes as buttons right after
+the reply (`subscribers`, `bind`).
+
+Facts (meydan.bus) in the change's transaction, data {form, subject}: `form.answered` (+ key,
+surface and by, never the value), `form.begun` (+ by), `form.completed`, `form.asked` (+ key: a
+choice meydan asked after the agent's reply).
 """
 
+import asyncio
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -27,13 +34,14 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from sqlalchemy import Connection
 
 import meydan.runtime  # noqa: F401 (first: meydan.bus and meydan.runtime import each other)
-from meydan.bus import emit
+from meydan.bus import DomainEvent, Later, Subscriber, emit
 from meydan.channels.base import Choice, Outbound
 from meydan.runtime import expect
 from meydan.runtime.identity import Routed
 from meydan.runtime.tables import RuntimeTables
 
 KIND = "form"  # the expectations a chat question waits on
+AGENT = "agent"  # the surface of an agent's tool: its next question is asked with the reply
 
 
 class Kind(StrEnum):
@@ -159,6 +167,10 @@ class Given:
 Find = Callable[[Connection, str], "tuple[Form, Subject] | None"]
 
 
+def _owed_key(name: str, subject: str) -> str:
+    return f"form:{name}:{subject}"
+
+
 @dataclass
 class Forms:
     """The app's forms, each with its Subject: a mapping by name (forms written in code), or a
@@ -190,11 +202,65 @@ class Forms:
         was_open = bool(form.missing(app.answers(conn, subject)))
         app.save(conn, subject, key, value, surface=surface, by=by)
         facts = {"form": name, "subject": subject}
-        emit(conn, self.t, "form.answered", data=facts | {"key": key, "surface": surface})
+        who = {"by": str(by)} if by else {}
+        emit(conn, self.t, "form.answered", data=facts | {"key": key, "surface": surface} | who)
         if was_open and not form.missing(app.answers(conn, subject)):
+            from meydan.agent import settled  # noqa: PLC0415
+
+            settled(_owed_key(name, subject))
             emit(conn, self.t, "form.completed", data=facts)
             return Given(value, True, tuple(app.on_complete(conn, subject)))
+        if surface == AGENT:
+            self._owe_next(conn, form, app, subject)
         return Given(value, False)
+
+    def begin(self, conn: Connection, name: str, subject: str, *,
+              by: uuid.UUID | None = None) -> None:  # fmt: skip
+        """The agent starts this form with nothing given yet (its tool found the first question
+        unanswered): the first question is asked as any next one is (fact `form.begun`)."""
+        form, app = self._get(conn, name)
+        if not form.missing(app.answers(conn, subject)):
+            return
+        emit(conn, self.t, "form.begun", data={"form": name, "subject": subject} |
+             ({"by": str(by)} if by else {}))  # fmt: skip
+        self._owe_next(conn, form, app, subject)
+
+    def _owe_next(self, conn: Connection, form: Form, app: Subject, subject: str) -> None:
+        """Within the agent's turn: a next question in text is owed to its reply (added when the
+        reply asks no question). A choice is the subscriber's: buttons after the reply."""
+        from meydan.agent import owe  # noqa: PLC0415 (the agent side imports the runtime)
+
+        todo = form.missing(app.answers(conn, subject))
+        if not todo or todo[0].kind == Kind.CHOICE:
+            from meydan.agent import settled  # noqa: PLC0415
+
+            settled(_owed_key(form.name, subject))  # an earlier answer's text question is done
+            return
+        f = todo[0]
+        owe(_owed_key(form.name, subject), Outbound.text_message(f.ask(self.language)),
+            said=lambda text: "?" in text)  # fmt: skip
+
+    def context(self, conn: Connection, name: str, subject: str, *, title: str | None = None,
+                language: str | None = None) -> list[str]:  # fmt: skip
+        """The open form as the agent's turn reads it (`meydan.agent` `now=`): what is answered
+        (keys, never values) and the next question, its kind and who asks it. Nothing once
+        nothing required is missing."""
+        form, app = self._get(conn, name)
+        answers = app.answers(conn, subject)
+        todo = form.missing(answers)
+        if not todo:
+            return []
+        f, lang = todo[0], language or self.language
+        done = [x.key for x in form.fields if answers.get(x.key) not in (None, "")]
+        if f.kind == Kind.CHOICE:
+            how = (f"a choice ({' / '.join(f.options)}): it comes as buttons right after your "
+                   "reply; don't ask it, don't list its options")  # fmt: skip
+        else:
+            how = "you ask it (in these words or close), then give the answer"
+        return [
+            f"Open form {title or form.name}: answered {', '.join(done) or 'nothing yet'}; "
+            f'next: "{f.ask(lang)}", {how}.'
+        ]
 
     def ask(self, conn: Connection, name: str, subject: str, *, channel: str,
             identity_id: uuid.UUID | None = None,
@@ -217,6 +283,64 @@ class Forms:
         question = f.ask(language or self.language)
         ref = f"{expect.PREFIX}:{exp.id}"
         return Outbound.choices_message(question, choices, label=self.label, ref=ref)
+
+    # --- the chat after the agent: a choice as buttons right after its reply --------------------
+
+    WAIT_S, MAX_WAIT_S = 2.0, 120.0
+    runtime: Any = None
+
+    def bind(self, runtime: Any) -> "Forms":
+        """The runtime the subscriber sends through (it takes its subscribers when it is built:
+        pass `subscribers()` to it, then bind)."""
+        self.runtime = runtime
+        return self
+
+    def subscribers(self) -> list[Subscriber]:
+        async def handle(event: DomainEvent) -> Later | None:
+            return await asyncio.to_thread(self._after_agent, event)
+
+        return [Subscriber("meydan.forms.ask", ("form.answered", "form.begun"), handle)]
+
+    def _after_agent(self, event: DomainEvent) -> Later | None:
+        """After the agent's tool gave an answer (or began the form): the next question when it
+        is a choice, as buttons right after the agent's reply (at most MAX_WAIT_S), once."""
+        from meydan.runtime.reach import busy, reach  # noqa: PLC0415
+
+        d = event.data or {}
+        if event.kind == "form.answered" and d.get("surface") != AGENT:
+            return None  # a press: handler() asked the next one; a page: not the chat's
+        if not d.get("by"):
+            return None  # nobody to reach
+        if self.runtime is None:
+            return Later(self.WAIT_S)  # still starting
+        rt = self.runtime
+        with rt.engine.begin() as conn:
+            try:
+                todo = self.missing(conn, d["form"], d["subject"])
+            except Invalid:
+                return None  # a form gone
+            if not todo or todo[0].kind != Kind.CHOICE:
+                return None
+            if expect.pending(conn, rt.t, KIND, f"{d['form']}:{d['subject']}:{todo[0].key}"):
+                return None  # asked already
+            where = reach(conn, rt.t, rt.rules, uuid.UUID(d["by"]))
+            if where is None:
+                return None
+            waited = (datetime.now(UTC) - event.at).total_seconds()
+            if busy(conn, rt.t, where.conversation_id) and waited < self.MAX_WAIT_S:
+                return Later(self.WAIT_S)  # right after the agent's reply
+            question = self.ask(conn, d["form"], d["subject"], channel=where.channel,
+                                identity_id=where.identity_id)  # fmt: skip
+            if question is None:
+                return None
+            rt.enqueue(
+                conn, channel=where.channel, conversation_id=where.conversation_id,
+                from_number=where.to, to=where.sender, recipient_identity_id=where.identity_id,
+                messages=[question],
+            )  # fmt: skip
+            emit(conn, rt.t, "form.asked", data={"form": d["form"], "subject": d["subject"],
+                                                  "key": todo[0].key})  # fmt: skip
+        return None
 
     def handler(self) -> expect.Handler:
         """The runtime's handler for kind `form` (`Expectations(..., {forms.KIND: ...})`): a

@@ -86,6 +86,15 @@ What `on_close` does is the app's choice, per kind. Three common ones, built fro
 Some are only the system's (a notice that must be read before a step); some are only the
 agent's (a word of welcome nobody should send blindly). The app decides per kind.
 
+### Inside one turn: what this reply must carry
+Some things are owed in the very reply being written: a tool tells the agent the form's next
+question, and the reply must ask it. A model sometimes closes with "Great, let's start" and asks
+nothing (rare, and the person then waits for a question that never comes). A tool calls
+`meydan.agent.owe(key, message, said=None)`; once the model has replied, meydan adds `message`
+after the reply unless `said(reply_text)` says it is there (default: its words appear, any case
+and punctuation). The keys it had to add go in `turn.replied` as `filled`: how often a model
+leaves them out. When the agent says it, nothing changes.
+
 ## Not here (yet)
 - Groups (first N of many, backfill): an Aggregator over several asks, with the planner.
 - Sign-in codes (text, no outbound message) moving onto `expect`: next.

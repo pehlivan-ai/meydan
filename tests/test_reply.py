@@ -463,3 +463,15 @@ def test_columns_of_another_table_fail_when_the_type_is_made():
 def test_a_declared_type_needs_a_session_and_says_so():
     with pytest.raises(TypeError, match="SQLAlchemy Session"):
         Place_(venue="hall").resolve(object())
+
+
+def test_a_bubble_that_only_repeats_a_cards_question_is_left_out():
+    """Dev sim, 2026-12-03: the offer to sign up went as a bubble and again as the question of
+    the choices under it. The card says it: the bubble is left out."""
+    out = Full(
+        bubbles=["The cup is on Saturday.", "Shall we sign you up?"],
+        attachments=[{"type": "choices", "question": "Shall we sign you up",
+                      "options": [{"title": "Yes"}, {"title": "Not now"}]}],
+    ).outbound()  # fmt: skip
+    assert [m.kind for m in out] == ["text", "choices"]
+    assert out[0].text == "The cup is on Saturday."

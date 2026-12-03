@@ -495,7 +495,10 @@ class Choices(Attachment):
     )
     label: ClassVar[str] = "Options"
 
-    question: str = Field(description="The question, sent with the options under it.")
+    question: str = Field(
+        description="The question, sent with the options under it: it is this message's text, "
+        "so no bubble says it again."
+    )
     options: list[Option] = Field(
         min_length=1, max_length=10, description="1 to 10 options, titles all different."
     )
@@ -589,8 +592,9 @@ class Reply(BaseModel):
         """The bubbles as text messages, then each attachment's messages in the order the model
         gave them: what a turn's handler returns. `ctx` is the app's own (a database session, who
         wrote) and goes to each attachment. One that resolves to nothing, or fails, is left out
-        and logged (its type only); the rest still go."""
-        out = [Outbound.text_message(b) for b in self.bubbles]
+        and logged (its type only); the rest still go. A bubble that only repeats what a card of
+        this reply says (its question, a link's text) is left out: the card says it."""
+        cards: list[Outbound] = []
         for a in self.attachments:
             try:
                 messages = a.to_outbound(ctx)
@@ -599,8 +603,15 @@ class Reply(BaseModel):
                 continue
             if not messages:
                 log.warning("attachment %s resolved to nothing; left out", a.type)
-            out += messages
-        return out
+            cards += messages
+        said = {_plain(m.body or m.text) for m in cards if m.kind != "text"}
+        bubbles = [b for b in self.bubbles if _plain(b) not in said]
+        return [Outbound.text_message(b) for b in bubbles] + cards
+
+
+def _plain(text: str | None) -> str:
+    """Text as compared for repeats: any case, punctuation and spacing."""
+    return " ".join(re.sub(r"[^\w\s]", " ", (text or "").casefold()).split())
 
 
 def _attachment_types(reply: type[Reply]) -> list[type[Attachment]]:

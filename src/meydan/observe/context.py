@@ -26,6 +26,10 @@ class TurnContext:
     look_again: tuple[datetime, str] | None = None
     # Why it sent nothing (meydan.agent.Quiet): the runtime states it as `turn.quiet`.
     quiet: str | None = None
+    # What this turn's reply must carry (meydan.agent.owe), and the keys of those the reply left
+    # out and meydan added (`turn.replied`'s `filled`: how often a model skips them).
+    owed: list = field(default_factory=list)
+    filled: list[str] = field(default_factory=list)
 
     @property
     def acted(self) -> bool:

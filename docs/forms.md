@@ -58,7 +58,7 @@ puts in its own words).
 
 | Surface | How |
 |---|---|
-| **Agent** | the app's tool calls `give(..., surface="agent")`; `missing` says what is left |
+| **Agent** | the app's tool calls `give(..., surface="agent", by=)` or `begin`; `context` puts the form in the turn's view; the next question is asked by its kind (below, "With an agent") |
 | **Chat** | `ask` puts the next missing choice in the chat as buttons (up to 3) or a list (up to 10), on a meydan expectation (kind `form`): a press is checked like any answer to a button (token, who was asked, in time, once), given, and the next question asked |
 | **Page** | the app's page calls `give(..., surface="page")` |
 | **WhatsApp Flow** | later: the form as Flow JSON, its `flow_token` an expectation's token, the completed flow's answers each given with `surface="flow"` |
@@ -78,6 +78,41 @@ puts in its own words).
   token and the answers.
 - What meydan needs for it: the `flow` interactive message, `nfm_reply` read as an answer to an
   expectation (with its answers reaching the handler), and a FLOW button on touchpoints.
+
+## With an agent (since 0.82.0)
+
+Today an app wires a form to its agent by hand: its tool calls `give` and returns what is
+missing, and the next question reaches the model only as that tool's result, between other
+calls. Asking it is left to the model. A model sometimes closes with "Great, let's start" and
+asks nothing: the person waits for a question, the agent waits for an answer (dev sim,
+2026-12-03; 1 in 7 runs of the same turn). A choice was safe only because an app's own
+subscriber sent it as buttons after the reply. Forms should work with an agent themselves:
+
+1. **The form in the agent's view.** `Forms.context(conn, name, subject, language)` gives a few
+   lines for the turn's context (`meydan.agent` `now=`): which form, what is answered (keys,
+   never values), the next question in its words, its kind, and who asks it ("buttons follow
+   your reply" for a choice, "you ask it" for text). The app says which forms are open for the
+   person (it keeps the subjects); a form with nothing to ask says nothing. The question stops
+   living only in one tool result.
+2. **The next question is asked, by its kind.** Whenever the agent surface gives an answer in a
+   turn (or the app says a form is starting and nothing is answered yet, `Forms.begin`):
+   - a **choice**: asked as buttons right after the agent's reply, once (an expectation of kind
+     `form`, deduplicated). What an app's own subscriber does today, in meydan (a subscriber on
+     `form.answered` from the agent surface, waiting for the turn's reply to go).
+   - a **text** question: owed to this turn's reply (`meydan.agent.owe`): when the reply asks
+     no question, its words are added after it. The agent asking it in its own words is the
+     normal case; meydan only fills in.
+   Every question asked by meydan rather than the agent is counted (`turn.replied`'s `filled`
+   for text; `form.asked` with `by` for a choice), so how often a model leaves it is visible.
+3. **The app keeps less.** Its tool opens what it opens (a registration) and gives the answers;
+   no subscriber, no context wiring of its own.
+
+"The reply asked it" is a question mark in the reply: the agent may ask in its own words, and a
+match on the words would ask twice. Wiring: `Forms(...).subscribers()` to the runtime, then
+`forms.bind(runtime)`; the app's tool gives with `surface="agent"` and `by=` the person (whom
+the buttons reach), or calls `begin`; its `now=` adds `forms.context(...)` for each open form.
+Later, `context` becomes one part of a wider "what waits" block of `meydan.agent` (pending
+follow-ups, expectations).
 
 ## Facts
 

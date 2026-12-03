@@ -228,3 +228,21 @@ async def test_finished_work_and_old_facts_are_pruned(db):
 def test_names_must_be_unique():
     with pytest.raises(ValueError):
         Bus(None, None, [Subscriber("a", ("x",), Recorder()), Subscriber("a", ("y",), Recorder())])
+
+
+async def test_one_slow_subscriber_never_holds_up_another(db):
+    """Dev sim, 2026-12-03: a model deciding when to answer took 22 s, and the form's buttons,
+    due the moment the agent's reply went, waited behind it. Subscribers run side by side."""
+    engine, t = db
+    fast, finished = Recorder(), []
+
+    async def slow(event):
+        await asyncio.sleep(0.5)
+        finished.append(fast.seen[:])  # what the fast one had done by then
+
+    ev = Bus(engine, t, [Subscriber("slow", ("x",), slow), Subscriber("fast", ("x",), fast)])
+    ev.register()
+    with engine.begin() as c:
+        emit(c, t, "x")
+    assert await ev.drain_once() == 2
+    assert len(finished[0]) == 1  # the fast one was done before the slow one finished

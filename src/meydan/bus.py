@@ -223,15 +223,20 @@ class Bus:
 
     async def drain_once(self) -> int:
         """Take back expired claims, then handle what is due for each subscriber (up to `batch`
-        each). Returns how many deliveries were handled."""
+        each). Subscribers run side by side, each in its own order: a slow one (a model deciding
+        when to answer) never holds back another (buttons after a reply, a pay card). Returns
+        how many deliveries were handled."""
         await asyncio.to_thread(self.ensure_registered)
         await asyncio.to_thread(self.rescue)
-        done = 0
-        for sub in self.subscribers.values():
+
+        async def drain(sub: Subscriber) -> int:
+            done = 0
             for row in await asyncio.to_thread(self._claim, sub):
                 await self._handle(sub, row)
                 done += 1
-        return done
+            return done
+
+        return sum(await asyncio.gather(*(drain(sub) for sub in self.subscribers.values())))
 
     def _claim(self, sub: Subscriber) -> list[dict[str, Any]]:
         """Claim due deliveries in a short transaction that commits at once (the handler runs
