@@ -30,6 +30,7 @@ def backoff(attempt: int, min_wait_s: float = 0) -> float:
 
 
 AUTHORS = ("agent", "staff", "system")
+WAITS = (None, "window")  # what a held message may wait for besides its template
 # How long a channel's id for an uploaded file is used (WhatsApp keeps uploads 30 days).
 UPLOAD_TTL = timedelta(days=29)
 
@@ -67,6 +68,52 @@ def forget_fallback(conn: Connection, t: Any, where: Any) -> None:
     )
 
 
+def release_window(
+    conn: Connection, t: Any, conversation_id: uuid.UUID, actor_id: uuid.UUID | None
+) -> int:
+    """Someone wrote: what waits for their reply window goes back in line, due now (oldest
+    first, as queued). Theirs = held for the window in this conversation, or to an address they
+    own. Past its `not_after` it is cancelled instead. Run as each new message is stored."""
+    o, c = t.outbox, t.claims
+    theirs = o.c.conversation_id == conversation_id
+    if actor_id is not None:
+        owned = select(c.c.identity_id).where(
+            c.c.actor_id == actor_id, c.c.state == "active", c.c.valid_to.is_(None)
+        )
+        theirs = theirs | o.c.recipient_identity_id.in_(owned)
+    waiting = (o.c.status == "held") & (o.c.wait == "window") & theirs
+    late = (o.c.not_after.is_not(None)) & (o.c.not_after <= func.now())
+    moved = conn.execute(
+        update(o).where(waiting, ~late)
+        .values(status="pending", wait=None, last_error=None,
+                next_attempt_at=func.clock_timestamp(), updated_at=func.now())
+        .returning(o.c.id, o.c.conversation_id, o.c.status)
+    ).all()  # fmt: skip
+    gone = conn.execute(
+        update(o).where(waiting, late)
+        .values(status="cancelled", last_error="not_after passed", updated_at=func.now())
+        .returning(o.c.id, o.c.conversation_id, o.c.status)
+    ).all()  # fmt: skip
+    conversations.statuses(conn, t, [*moved, *gone])
+    return len(moved)
+
+
+def expire(conn: Connection, t: Any, serves: str | None = None) -> int:
+    """Messages past their `not_after` that haven't gone (pending or held) are cancelled."""
+    o = t.outbox
+    where = (o.c.not_after.is_not(None)) & (o.c.not_after <= func.now()) \
+        & o.c.status.in_(("pending", "held"))  # fmt: skip
+    if serves:
+        where = where & (o.c.channel == serves)
+    gone = conn.execute(
+        update(o).where(where)
+        .values(status="cancelled", last_error="not_after passed", updated_at=func.now())
+        .returning(o.c.id, o.c.conversation_id, o.c.status)
+    ).all()  # fmt: skip
+    conversations.statuses(conn, t, gone)
+    return len(gone)
+
+
 class Outbox(_Part):
     def enqueue(
         self,
@@ -82,14 +129,28 @@ class Outbox(_Part):
         turn_id: uuid.UUID | None = None,
         author: str = "system",
         author_actor_id: uuid.UUID | None = None,
+        wait: str | None = None,
+        not_after: datetime | None = None,
     ) -> uuid.UUID | None:
         """Queue one outbound turn (one or more messages), paced like someone typing them.
 
         `author`: who wrote them, kept on each row (agent | staff | system); staff names the
         person (`author_actor_id`). Returns the turn id. Without `start_at` the turn starts now on
-        the database clock."""
+        the database clock.
+
+        `wait="window"`: free-form words for someone whose reply window is closed. They are held,
+        out of the line, and go when the person next writes (`release_window`, run as each new
+        message is stored), e.g. after a template that asks them to answer. Inside the window they
+        go at once. `not_after`: past it they are not sent at all (cancelled), whatever they wait
+        for (the window, a template in review)."""
         if not messages:
             return None
+        if wait not in WAITS:
+            raise ValueError(f"wait must be one of {WAITS}")
+        waiting = wait == "window" and not self._window(conn, {
+            "channel": channel, "conversation_id": conversation_id,
+            "recipient_identity_id": recipient_identity_id,
+        })  # fmt: skip
         if author not in AUTHORS:
             raise ValueError(f"author must be one of {AUTHORS}")
         if (author == "staff") != (author_actor_id is not None):
@@ -116,8 +177,11 @@ class Outbox(_Part):
                     "author_actor_id": author_actor_id,
                     "created_at": _clock(),
                     "next_attempt_at": (start_at + offset) if start_at else _clock() + offset,
+                    "not_after": not_after,
+                    **({"status": "held", "wait": wait,
+                        "last_error": "waiting for the reply window"} if waiting else {}),
                 }
-            )
+            )  # fmt: skip
         o = self.t.outbox
         for row in rows:  # one statement per row: `next_attempt_at` may be a SQL expression
             queued = conn.execute(
@@ -185,6 +249,7 @@ class Outbox(_Part):
     async def send_once(self) -> int:
         """Send due messages (head of each conversation). Returns how many were attempted."""
         attempted = 0
+        await asyncio.to_thread(self._expire)
         while attempted < self.cfg.batch:
             conn = await asyncio.to_thread(self.engine.connect)
             try:
@@ -205,6 +270,12 @@ class Outbox(_Part):
             finally:
                 await asyncio.to_thread(conn.close)
         return attempted
+
+    def _expire(self) -> None:
+        with self.engine.begin() as conn:
+            n = expire(conn, self.t, self.serves)
+        if n:
+            log.info("outbox: %d message(s) past not_after cancelled", n)
 
     def _as_reachable(self, conn: Connection, row: dict[str, Any]) -> dict[str, Any]:
         """What this person can be sent now, the way that reaches them soonest and costs least. A

@@ -6,6 +6,19 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.87.0] - 2026-12-04
+Words that wait for the person's window.
+### Added
+- `enqueue(..., wait="window")`: free-form words for someone outside the reply window are held
+  out of the line and go when they next write (a text or a tap, not a reaction), before the
+  agent's reply; inside the window they go at once. Released as meydan stores the message
+  (`meydan.runtime.outbound.release_window`), nothing of the app in between. docs/templates.md.
+- `enqueue(..., not_after=)`: past it a pending or held message (waiting for the window or for a
+  template in review) is cancelled, never sent late; the sender sweeps before each round.
+### Upgrade
+- Two nullable columns on the outbox, `wait` and `not_after`, and two partial indexes
+  (`ix_<prefix>outbox_waiting`, `ix_<prefix>outbox_not_after`): generate a migration.
+
 ## [0.86.0] - 2026-12-03
 The conversation part: a team's conversations, headless.
 ### Added

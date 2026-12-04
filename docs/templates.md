@@ -18,6 +18,29 @@ meydan keeps each template's latest state and the sender asks it before sending 
 When the template becomes sendable again, held messages go back in line, due at once. That is
 the channel's own advice for paused templates: halt, and resume when they're active again.
 
+## Waiting for the window, and a time after which nothing goes (since v0.87.0)
+
+Some words can only go free-form (long, several paragraphs, a programme: no template carries
+them), and the person's reply window is closed. The usual way: a short template that asks them
+to answer ("an update is waiting for you, tap below"), and the words themselves queued to wait
+for the window:
+
+```python
+rt.enqueue(conn, ..., messages=[ask_template])  # goes now (or held in review)
+rt.enqueue(conn, ..., messages=[words], wait="window", not_after=end)  # waits for them
+```
+
+| The message | What happens |
+|---|---|
+| `wait="window"`, they wrote within the window | goes at once, as any message |
+| `wait="window"`, the window is closed | **held** (`wait` = "window"), out of the line |
+| they write anything (a text, a button's tap; not a reaction) | it goes back in line, due now, before the agent's reply to what they wrote |
+| `not_after` passes while it is pending or held (for the window or a template in review) | **cancelled** (`last_error` "not_after passed"): never sent late |
+
+The release happens as meydan stores their message (`outbound.release_window`), for what waits in
+that conversation or to an address they own; nothing of the app runs there. The outbox row's
+`status` and `wait` say where each one is; the app reads them by its `ref`.
+
 ## Sending one: parameters and an image header
 
 ```python

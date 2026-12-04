@@ -311,6 +311,11 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         Column("author", String(10), nullable=False, server_default="system"),
         Column("author_actor_id", UUID(as_uuid=True), ref("actors")),
         Column("status", String(20), nullable=False, server_default="pending"),
+        # What a held message waits for besides its template (docs/templates.md): "window" =
+        # the person's reply window; it goes when they next write (outbound.release_window).
+        Column("wait", String(20)),
+        # Not after: past it the message is not sent at all (cancelled), held or pending.
+        Column("not_after", DateTime(timezone=True)),
         Column("channel_message_id", String(255), unique=True),  # e.g. wamid once sent
         Column("attempts", Integer, nullable=False, server_default="0"),
         # Not before: paces bubbles and schedules retries. Always computed on the database clock.
@@ -331,6 +336,16 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         postgresql_where=outbox.c.status == "pending",
     )
     Index(f"ix_{prefix}outbox_ref", outbox.c.ref, postgresql_where=outbox.c.ref.is_not(None))
+    Index(
+        f"ix_{prefix}outbox_waiting",
+        outbox.c.recipient_identity_id,
+        postgresql_where=(outbox.c.status == "held") & (outbox.c.wait.is_not(None)),
+    )
+    Index(
+        f"ix_{prefix}outbox_not_after",
+        outbox.c.not_after,
+        postgresql_where=outbox.c.not_after.is_not(None) & outbox.c.status.in_(("pending", "held")),
+    )
     turns = Table(
         f"{prefix}turns",
         metadata,

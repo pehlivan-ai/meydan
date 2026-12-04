@@ -108,6 +108,12 @@ class Receiver(_Part):
             new += len(inserted)
             if inserted:
                 drop_follow_up(conn, self.t, routed.conversation_id)  # they wrote first
+                # their window is open now: what waited for it goes (outbound.enqueue wait=).
+                # Not on a reaction: it may not open the window.
+                if m.kind != REACTION:
+                    from meydan.runtime.outbound import release_window  # outbound imports us
+
+                    release_window(conn, self.t, routed.conversation_id, routed.actor_id)
                 conversations.changed(conn, self.t, routed.conversation_id, conversations.MESSAGE, {
                     "message": f"in:{inserted[0][0]}", "direction": "in", "author": "person",
                 })  # fmt: skip
