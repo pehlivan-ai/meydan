@@ -3,7 +3,7 @@
 # come from the JSDoc in them. `check` fails when a committed .d.ts differs from what the JSDoc
 # gives; `write` updates them. Run by hand (experimental, not CI). Needs Node only here.
 set -euo pipefail
-cd "$(dirname "$0")/../src/meydan/visual"
+cd "$(dirname "$0")/../visual"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 npx --yes -p typescript@5.9 tsc -p . --outDir "$out"
@@ -13,7 +13,7 @@ while IFS= read -r generated; do
   if [ "${1:-check}" = "write" ]; then
     cp "$generated" "$rel"
   elif ! cmp -s "$generated" "$rel"; then
-    echo "out of date: src/meydan/visual/$rel (run scripts/visual-types.sh write)" >&2
+    echo "out of date: visual/$rel (run scripts/visual-types.sh write)" >&2
     status=1
   fi
 done < <(find "$out" -name '*.d.ts')

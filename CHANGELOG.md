@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Changed
+- meydan.visual moved to the repository's root (`visual/`), its own package beside the Python
+  framework. Upgrade: take it as `github:pehlivan-ai/meydan#<tag>&path:visual` (was
+  `path:src/meydan/visual`). The Python package no longer carries it.
 
 ## [0.87.0] - 2026-12-04
 Words that wait for the person's window.

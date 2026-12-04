@@ -17,6 +17,9 @@ tools/
   dev/             tools for whoever builds an app: sim, inspect (later: a data viewer)
 ```
 
+It sits at the repository's root, beside the Python framework (`src/meydan`), as its own package
+(`@meydan/visual`); it speaks the framework's routes, events and contracts.
+
 Names are taken as they are from where they are known, so people and coding agents recognise
 them: headless parts from Radix, Zag and React Aria; layout primitives from Every Layout; canonical
 layouts from Material 3; roles and keys from the WAI-ARIA Authoring Practices (log, listbox,
@@ -50,7 +53,7 @@ status, alert, feed).
 From the meydan release the app uses:
 
 ```json
-"@meydan/visual": "github:pehlivan-ai/meydan#v0.86.0&path:src/meydan/visual"
+"@meydan/visual": "github:pehlivan-ai/meydan#v0.86.0&path:visual"
 ```
 
 ```js
