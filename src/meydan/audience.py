@@ -21,10 +21,18 @@ acts on an audience keeps the people it acted on, as they were then.
     people = audiences.members(conn, "app.event.participants", {"event_id": event_id})
     now = reachable(conn, tables, runtime.rules, people)  # who we may write to freely, now
     now.count("open"), now.count("closed"), now.count("never")
+
+An audience may name what it knows about each person (**attributes**: status, team, level), each
+member carrying its value in `data`. **Conditions** narrow it, as data a screen or an agent puts
+together: values of one attribute are alternatives (or), conditions together must all hold (and).
+`only` keeps the people someone picked by hand. `facets` counts each value, for choosing.
+
+    audiences.members(conn, name, params, where=[Condition("team", ("none",))])
+    audiences.facets(conn, name, params)  # [Facet(attribute, [(value, count), ...]), ...]
 """
 
 import uuid
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -51,16 +59,83 @@ Resolver = Callable[[Connection, Any], Iterable[Member]]
 
 
 @dataclass(frozen=True)
+class Value:
+    """One value an attribute may have: `key` as members carry it in `data`, `label` for people."""
+
+    key: str
+    label: str
+
+
+@dataclass(frozen=True)
+class Attribute:
+    """What an audience knows about each member, under `key` in their `data`: one value, or a
+    list of them (someone in two groups). `values`: the known ones, in order; empty: whatever the
+    members carry (free answers), each its own label."""
+
+    key: str
+    label: str
+    values: tuple[Value, ...] = ()
+
+    def label_of(self, key: str) -> str:
+        return next((v.label for v in self.values if v.key == key), key)
+
+
+Attributes = Sequence[Attribute] | Callable[[Connection, Any], Sequence[Attribute]]
+
+
+@dataclass(frozen=True)
+class Condition:
+    """A member's `key` is one of `values` (or, with `negate`, none of them). Stored as data
+    (`to_dict`, `from_dict`), e.g. with what was sent to whom."""
+
+    key: str
+    values: tuple[str, ...]
+    negate: bool = False
+
+    def matches(self, member: Member) -> bool:
+        hit = bool(set(_keys(member.data.get(self.key))) & set(self.values))
+        return hit != self.negate
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"key": self.key, "values": list(self.values), "negate": self.negate}
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any]) -> "Condition":
+        return cls(str(d["key"]), tuple(str(v) for v in d.get("values") or ()),
+                   bool(d.get("negate", False)))  # fmt: skip
+
+
+def _keys(value: Any) -> list[str]:
+    """A member's value(s) as keys: none, one, or a list of them."""
+    if value is None:
+        return []
+    if isinstance(value, list | tuple | set | frozenset):
+        return [str(v) for v in value]
+    return [str(value)]
+
+
+@dataclass(frozen=True)
+class Facet:
+    """An attribute and how many members have each value, known values first in their order."""
+
+    attribute: Attribute
+    counts: tuple[tuple[Value, int], ...]
+
+
+@dataclass(frozen=True)
 class Audience:
     """A named question about the app's people. `resolve(conn, params)` answers it: `params` is
     an instance of the `params` model (None when it takes none). `label` and `description` are
-    for people and agents choosing one."""
+    for people and agents choosing one. `attributes`: what it knows about each member (a list,
+    or `(conn, params) -> list` when they depend on the parameters, e.g. an event's own
+    questions)."""
 
     name: str
     label: str
     resolve: Resolver
     params: type[BaseModel] | None = None
     description: str = ""
+    attributes: Attributes = ()
 
 
 class UnknownAudienceError(KeyError):
@@ -86,26 +161,86 @@ class Audiences:
         except KeyError:
             raise UnknownAudienceError(name) from None
 
-    def members(
-        self, conn: Connection, name: str, params: Mapping[str, Any] | BaseModel | None = None
-    ) -> list[Member]:
-        """Who is in it now, each person once (the first time the app named them), in the app's
-        order. `params` are checked against the audience's model (pydantic ValidationError)."""
-        a = self.get(name)
+    @staticmethod
+    def _checked(a: Audience, params: Mapping[str, Any] | BaseModel | None) -> Any:
         if a.params is None:
             if params:
-                raise ValueError(f"audience {name!r} takes no parameters")
-            checked = None
-        else:
-            checked = a.params.model_validate(
-                params.model_dump() if isinstance(params, BaseModel) else (params or {})
-            )
+                raise ValueError(f"audience {a.name!r} takes no parameters")
+            return None
+        return a.params.model_validate(
+            params.model_dump() if isinstance(params, BaseModel) else (params or {})
+        )
+
+    @staticmethod
+    def _attributes(conn: Connection, a: Audience, checked: Any) -> list[Attribute]:
+        return list(a.attributes(conn, checked) if callable(a.attributes) else a.attributes)
+
+    def attributes(
+        self, conn: Connection, name: str, params: Mapping[str, Any] | BaseModel | None = None
+    ) -> list[Attribute]:
+        """What the audience knows about its members (for these parameters)."""
+        a = self.get(name)
+        return self._attributes(conn, a, self._checked(a, params))
+
+    def members(
+        self,
+        conn: Connection,
+        name: str,
+        params: Mapping[str, Any] | BaseModel | None = None,
+        *,
+        where: Iterable[Condition] = (),
+        only: Iterable[uuid.UUID] | None = None,
+    ) -> list[Member]:
+        """Who is in it now, each person once (the first time the app named them), in the app's
+        order. `params` are checked against the audience's model (pydantic ValidationError).
+        `where`: only those every condition holds for (ValueError on an attribute the audience
+        doesn't have, or a value it doesn't know); `only`: only these people."""
+        a = self.get(name)
+        checked = self._checked(a, params)
+        conditions = list(where)
+        if conditions:
+            known = {x.key: x for x in self._attributes(conn, a, checked)}
+            for c in conditions:
+                attr = known.get(c.key)
+                if attr is None:
+                    raise ValueError(f"audience {name!r} has no attribute {c.key!r}")
+                if attr.values and (odd := set(c.values) - {v.key for v in attr.values}):
+                    raise ValueError(f"{c.key!r} has no value {sorted(odd)!r}")
+        picked = None if only is None else set(only)
         seen: set[uuid.UUID] = set()
         out = []
         for m in a.resolve(conn, checked):
-            if m.actor_id not in seen:
-                seen.add(m.actor_id)
+            if m.actor_id in seen:
+                continue
+            seen.add(m.actor_id)
+            if picked is not None and m.actor_id not in picked:
+                continue
+            if all(c.matches(m) for c in conditions):
                 out.append(m)
+        return out
+
+    def facets(
+        self,
+        conn: Connection,
+        name: str,
+        params: Mapping[str, Any] | BaseModel | None = None,
+        members: Sequence[Member] | None = None,
+    ) -> list[Facet]:
+        """How many of `members` (default: everyone in it now) have each value of each attribute:
+        known values in their order (also those nobody has), then values only members carry."""
+        a = self.get(name)
+        checked = self._checked(a, params)
+        people = members if members is not None else self.members(conn, name, params)
+        out = []
+        for attr in self._attributes(conn, a, checked):
+            counts: dict[str, int] = {v.key: 0 for v in attr.values}
+            for m in people:
+                for k in _keys(m.data.get(attr.key)):
+                    counts[k] = counts.get(k, 0) + 1
+            values = {v.key: v for v in attr.values}
+            out.append(Facet(attr, tuple(
+                (values.get(k) or Value(k, k), n) for k, n in counts.items()
+            )))  # fmt: skip
         return out
 
 
@@ -158,11 +293,15 @@ def reachable(
 
 
 __all__ = [
+    "Attribute",
     "Audience",
     "Audiences",
+    "Condition",
+    "Facet",
     "Member",
     "Reachability",
     "Reachable",
     "UnknownAudienceError",
+    "Value",
     "reachable",
 ]

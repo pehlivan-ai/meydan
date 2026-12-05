@@ -6,6 +6,15 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-05
+Narrowing an audience: attributes and conditions.
+### Added
+- `meydan.audience`: `Attribute` and `Value` (what an audience knows about each member, a list or
+  `(conn, params) -> list`), `Condition` (a member's value is one of these, or with `negate` none
+  of them; stored as data), `Audiences.members(..., where=, only=)` (all conditions hold; only
+  these people; an unknown attribute or value is refused), `Audiences.attributes`,
+  `Audiences.facets` (how many have each value). docs/audience.md.
+
 ## [0.89.0] - 2026-12-05
 A video, as a person sends one.
 ### Added

@@ -12,7 +12,16 @@ from conftest import URL, msg, receive, runtime, unavailable
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import MetaData, create_engine, select, text, update
 
-from meydan.audience import Audience, Audiences, Member, UnknownAudienceError, reachable
+from meydan.audience import (
+    Attribute,
+    Audience,
+    Audiences,
+    Condition,
+    Member,
+    UnknownAudienceError,
+    Value,
+    reachable,
+)
 from meydan.runtime import define_tables
 from meydan.runtime.identity import new_actor
 
@@ -122,3 +131,75 @@ def test_reachable_uses_their_latest_message(w):
         r = reachable(c, t, rt.rules, [Member(ada)])
         assert [p.status for p in r] == ["open"]
         assert reachable(c, t, rt.rules, []).people == ()
+
+
+TEAM = Attribute("team", "Team", (Value("yes", "Has a partner"), Value("none", "No partner")))
+LEVEL = Attribute("level", "Level")  # free answers: whatever members carry
+
+
+def field(ids):
+    """Four people with a team state, a free-text level and (for one) two groups."""
+
+    def resolve(conn, p: EventParams):
+        return [
+            Member(ids[0], "Ada", {"team": "yes", "level": "Beginner", "group": ["A", "B"]}),
+            Member(ids[1], "Ben", {"team": "none", "level": "Advanced", "group": "A"}),
+            Member(ids[2], "Can", {"team": "none", "level": "Beginner"}),
+            Member(ids[3], "Dan", {"team": "yes"}),
+        ]
+
+    def attributes(conn, p: EventParams):  # depends on the parameters: the event's own groups
+        assert isinstance(p, EventParams)
+        return [TEAM, LEVEL, Attribute("group", "Group", (Value("A", "A"), Value("B", "B")))]
+
+    return Audience("test.field", "Field", resolve, params=EventParams, attributes=attributes)
+
+
+def names(people):
+    return [m.name for m in people]
+
+
+def test_conditions_narrow_it_alternatives_within_all_of_them_together():
+    ids = [uuid.uuid4() for _ in range(4)]
+    a = Audiences([field(ids)])
+    p = {"event_id": 1}
+    assert names(a.members(None, "test.field", p, where=[Condition("team", ("none",))])) == [
+        "Ben", "Can"]  # fmt: skip
+    both = [Condition("team", ("none",)), Condition("level", ("Beginner",))]
+    assert names(a.members(None, "test.field", p, where=both)) == ["Can"]
+    either = [Condition("level", ("Beginner", "Advanced"))]
+    assert names(a.members(None, "test.field", p, where=either)) == ["Ada", "Ben", "Can"]
+    assert names(a.members(None, "test.field", p,
+                           where=[Condition("level", ("Beginner",), negate=True)])) == [
+        "Ben", "Dan"]  # fmt: skip
+    assert names(a.members(None, "test.field", p, where=[Condition("group", ("B",))])) == ["Ada"]
+    assert names(a.members(None, "test.field", p, only=[ids[3], ids[1]])) == ["Ben", "Dan"]
+    assert names(a.members(None, "test.field", p, where=[Condition("team", ("yes",))],
+                           only=[ids[0], ids[1]])) == ["Ada"]  # fmt: skip
+    c = Condition("level", ("Beginner",), negate=True)
+    assert Condition.from_dict(c.to_dict()) == c
+
+
+def test_conditions_name_what_the_audience_knows():
+    ids = [uuid.uuid4() for _ in range(4)]
+    a = Audiences([field(ids)])
+    with pytest.raises(ValueError, match="no attribute"):
+        a.members(None, "test.field", {"event_id": 1}, where=[Condition("shoe", ("42",))])
+    with pytest.raises(ValueError, match="no value"):
+        a.members(None, "test.field", {"event_id": 1}, where=[Condition("team", ("maybe",))])
+    # a free attribute takes any value
+    assert a.members(None, "test.field", {"event_id": 1}, where=[Condition("level", ("x",))]) == []
+
+
+def test_facets_count_each_value_known_ones_first():
+    ids = [uuid.uuid4() for _ in range(4)]
+    a = Audiences([field(ids)])
+    team, level, group = a.facets(None, "test.field", {"event_id": 1})
+    assert [(v.label, n) for v, n in team.counts] == [("Has a partner", 2), ("No partner", 2)]
+    assert [(v.key, n) for v, n in level.counts] == [("Beginner", 2), ("Advanced", 1)]
+    assert [(v.key, n) for v, n in group.counts] == [("A", 2), ("B", 1)]
+    some = a.members(None, "test.field", {"event_id": 1}, where=[Condition("team", ("none",))])
+    team, _, group = a.facets(None, "test.field", {"event_id": 1}, members=some)
+    assert [n for _, n in team.counts] == [0, 2] and [n for _, n in group.counts] == [1, 0]
+    assert [x.key for x in a.attributes(None, "test.field", {"event_id": 1})] == [
+        "team", "level", "group"]  # fmt: skip
