@@ -27,7 +27,7 @@ so a webhook delivered twice can't run the app's handler twice.
 | `ask(conn, runtime, kind=, channel=, endpoint=, address=, message=, options=, ttl=, ...)` | `plan_contact` + `expect` + the message (`message(buttons)` gets `{option: payload}`), sent with `ref="expect:<id>"` |
 | `renew`, `cancel`, `get`, `pending` | a new token and expiry; close as cancelled; read one; the live one for a kind and key |
 | `Expectations(tables, {kind: Handler}, replies=, payload_of=)` | `Runtime(expect=...)`: its `intercept` runs before other interceptors; `sweep` runs every `RuntimeConfig.expect_sweep_s` |
-| `Handler(on_answer, on_close=, replies=)` | the app's meaning: `on_answer(conn, exp, routed) -> replies`; `on_close(conn, exp)` for expired / undeliverable; `Replies` in the app's language |
+| `Handler(on_answer, on_close=, replies=)` | the app's meaning: `on_answer(conn, exp, routed) -> replies`, or `None` (since 0.92.0): the answer is recorded and the agent answers the press as any message (its turn runs); `on_close(conn, exp)` for expired / undeliverable; `Replies` in the app's language |
 
 Button payloads are `expect:<token>:<option>`; only the token's hash is stored.
 

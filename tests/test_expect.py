@@ -234,3 +234,18 @@ async def test_what_waits_on_their_answer_is_in_the_agents_view(db):
     with rt.engine.begin() as c:
         cancel(c, rt.t, exp.id)
         assert waiting(c, rt.t, actor) == []  # answered or closed: nothing waits
+
+
+async def test_an_answer_the_agent_answers_is_recorded_and_reaches_its_turn(db):
+    """on_answer returning None: the press is recorded as the answer, no reply is made for it,
+    and the agent answers it as any message (its turn runs)."""
+    rt, _, _ = setup(db)
+    got: list[str] = []
+    rt.expect.handlers["invite"] = Handler(lambda conn, exp, routed: got.append(exp.answer))
+    exp, row = await asked(rt)
+    press(rt, "in1", row.message["buttons"][0], row.channel_message_id)
+    i = rt.t.inbox
+    with rt.engine.connect() as c:
+        assert get(c, rt.t, exp.id).answer == "accept" and got == ["accept"]
+        processed = c.scalar(select(i.c.processed_at).where(i.c.message_id == "in1"))
+    assert processed is None  # a turn will run for it

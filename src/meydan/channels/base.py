@@ -1,6 +1,6 @@
 """Channel-neutral message types shared by adapters and the runtime."""
 
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from typing import Any, Literal
 from urllib.parse import urlsplit
@@ -392,6 +392,44 @@ class Outbound:
         return cls(
             kind="video", text=text, media=media, caption=caption, ref=ref, fallback=fallback
         )
+
+    @classmethod
+    def album(
+        cls,
+        media: "list[str] | tuple[str, ...]",
+        *,
+        caption: str | None = None,
+        alt: str | None = None,
+        ref: str | None = None,
+        choices: "list[Choice] | tuple[Choice, ...]" = (),
+        label: str | None = None,
+    ) -> "list[Outbound]":
+        """Several photos one after another, the words under the last (a notification shows the
+        last message: the words), or with `choices` the last one a question with buttons under
+        that photo (`choices_message(media=)`). The last carries `ref`, the others `ref:p<i>`;
+        a text with the words goes in the last one's place if it can't be delivered."""
+        keys = list(media)
+        if not keys:
+            raise ValueError("an album needs at least one photo")
+        n = len(keys)
+
+        def name(i: int) -> str | None:  # "Spring Cup 2/3": which photo it was, in transcripts
+            return (f"{alt} {i}/{n}" if n > 1 else alt) if alt else None
+
+        def sub(i: int) -> str | None:
+            return f"{ref}:p{i}" if ref else None
+
+        out = [cls.image_message(k, alt=name(i + 1), ref=sub(i)) for i, k in enumerate(keys[:-1])]
+        fallback = cls.text_message(caption, ref=ref) if caption else None
+        if choices:
+            if not caption:
+                raise ValueError("choices need the words they ask")
+            last = cls.choices_message(caption, choices, label=label, ref=ref, media=keys[-1])
+            out.append(replace(last, fallback=fallback))
+        else:
+            out.append(cls.image_message(keys[-1], caption=caption, alt=name(n), ref=ref,
+                                         fallback=fallback))  # fmt: skip
+        return out
 
     @classmethod
     def link_message(

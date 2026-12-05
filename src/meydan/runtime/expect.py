@@ -354,8 +354,9 @@ class Replies:
 class Handler:
     """What one kind of expectation means to the app."""
 
-    # A valid answer: do what it means (in the same transaction), return the replies to send.
-    on_answer: Callable[[Connection, Expectation, Routed], Sequence[Outbound]]
+    # A valid answer: do what it means (in the same transaction), return the replies to send, or
+    # None: the answer is recorded and the agent answers the press, as any message.
+    on_answer: Callable[[Connection, Expectation, Routed], Sequence[Outbound] | None]
     # It ended without an answer (expired, undeliverable): e.g. remind, or tell whoever asked.
     on_close: Callable[[Connection, Expectation], None] | None = None
     replies: Replies = field(default_factory=Replies)
@@ -416,7 +417,8 @@ class Expectations:
             conn, self.t, exp.id, "answered",
             answer=option, answered_by=routed.actor_id, answered_at=_now(),
         )  # fmt: skip
-        return Intercepted(tuple(handler.on_answer(conn, done, routed)))  # type: ignore[arg-type]
+        said = handler.on_answer(conn, done, routed)
+        return Intercepted((), turn=True) if said is None else Intercepted(tuple(said))
 
     @staticmethod
     def _say(text: str) -> Intercepted:

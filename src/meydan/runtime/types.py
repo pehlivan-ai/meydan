@@ -76,9 +76,11 @@ class Turn:
 @dataclass(frozen=True)
 class Intercepted:
     """A message handled before the agent (e.g. a sign-in code): no turn runs for it, and these
-    replies, if any, are sent."""
+    replies, if any, are sent. `turn=True`: handled (recorded) and still the agent's to answer,
+    after these replies, as any message (e.g. a tapped option the app counted)."""
 
     replies: Sequence[Outbound] = ()
+    turn: bool = False
 
 
 # Looks at each new message before any turn; returns Intercepted to consume it, None to pass.

@@ -6,6 +6,15 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-05
+Answers the agent replies to; several photos at once.
+### Added
+- `Intercepted(turn=True)`: a message handled (recorded) and still the agent's to answer.
+- `expect`: `on_answer` may return `None`: the answer is recorded and the agent answers the
+  press as any message (its turn runs), e.g. options the app counts while the agent talks.
+- `Outbound.album(keys, caption=, choices=, ...)`: photos one after another, the words (or a
+  question with buttons) under the last. docs/reply.md.
+
 ## [0.91.0] - 2026-12-05
 A photo above choices.
 ### Added

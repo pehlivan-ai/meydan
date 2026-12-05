@@ -221,6 +221,13 @@ Outbound.choices_message(
 As with a pin, let the model name the options as its own field and build the message in code; for
 a form, take the options from your data, not from the model.
 
+## Several photos (an album)
+`Outbound.album(keys, caption=, alt=, ref=, choices=, label=)` (since 0.92.0): photos one after
+another, the words under the last (a notification shows the last message: the words), or with
+`choices` the last one a question with buttons under that photo. The last carries `ref`, the
+others `ref:p<i>`; a text with the words goes in the last one's place if it can't be delivered.
+WhatsApp has no album message: the person's app groups photos sent one after another.
+
 ## A contact card
 
 `Outbound.contact_message(name, phone, org=, title=)`: a person someone can message, call or save

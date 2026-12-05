@@ -144,14 +144,14 @@ class Receiver(_Part):
         self, conn: Connection, m: Inbound, routed: "identity.Routed", inbox_id: uuid.UUID
     ) -> bool:
         """Let interceptors consume a new message before any turn (first one wins).
-        True: one did."""
+        True: one did (with `turn`, the agent still answers it)."""
         for intercept in self.intercept:
             result = intercept(conn, m, routed)
             if result is None:
                 continue
             i = self.t.inbox
-            # answered, not seen: the read receipt still goes (ingest.seen), as for any message
-            conn.execute(update(i).where(i.c.id == inbox_id).values(processed_at=_clock()))
+            if not result.turn:  # answered, not seen: the read receipt still goes (ingest.seen)
+                conn.execute(update(i).where(i.c.id == inbox_id).values(processed_at=_clock()))
             self.enqueue(
                 conn,
                 channel=m.channel,

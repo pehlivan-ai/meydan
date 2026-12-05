@@ -561,3 +561,24 @@ async def test_choices_with_a_photo_above_the_buttons():
     many = [Choice(str(i), f"Seçenek {i}") for i in range(4)]  # a list: no photo there
     with pytest.raises(ValueError, match="photo"):
         choice_style(Outbound.choices_message("Hangisi?", many, label="Seç", media="p" * 64))
+
+
+def test_an_album_puts_the_words_or_the_buttons_under_the_last_photo():
+    from meydan.channels.base import Choice
+
+    a, b, c = "a" * 64, "b" * 64, "c" * 64
+    three = Outbound.album([a, b, c], caption="Recovery corner", alt="corner", ref="r1")
+    assert [m.kind for m in three] == ["image", "image", "image"]
+    assert [m.ref for m in three] == ["r1:p0", "r1:p1", "r1"]
+    assert three[0].caption is None and three[-1].caption == "Recovery corner"
+    assert three[-1].text.startswith("[image: corner 3/3]") and three[-1].fallback.text
+    asked = Outbound.album(
+        [a, b],
+        caption="Katılır mısınız?",
+        ref="r2",
+        choices=[Choice("yes", "Katılıyorum"), Choice("no", "Bu sefer değil")],
+    )
+    assert [m.kind for m in asked] == ["image", "choices"] and asked[-1].media == b
+    assert asked[-1].fallback.text == "Katılır mısınız?"
+    with pytest.raises(ValueError):
+        Outbound.album([])
