@@ -146,9 +146,10 @@ class Instagram:
                 "of the person's last message",
                 retryable=False,
             )
-        if message.kind == "image":
+        if message.kind in ("image", "video"):
             raise SendError(
-                "image: Instagram takes a public URL or its own upload; not supported yet",
+                f"{message.kind}: Instagram takes a public URL or its own upload; "
+                "not supported yet",
                 retryable=False,
             )
         if message.kind == "choices":

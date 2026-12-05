@@ -513,3 +513,25 @@ def test_a_reaction_is_its_emoji_on_the_message_it_is_on():
     m, gone = parse_messages(webhook(messages=[react, back]))
     assert (m.kind, m.text, m.reply_to) == ("reaction", "🙏", "wamid.OURS")
     assert (gone.text, gone.reply_to) == ("", "wamid.OURS")
+
+
+async def test_a_video_goes_by_its_uploaded_id_with_its_caption():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"messages": [{"id": "wamid.V"}]})
+
+    from dataclasses import replace
+
+    wa = cloud(handler)
+    video = Outbound.video_message("v" * 64, caption="Recovery corner", alt="the corner")
+    assert video.text == "[video: the corner]\nRecovery corner"
+    assert await wa.send("222", "905550000001", replace(video, channel_media_id="77")) == "wamid.V"
+    body = json.loads(seen[0].content)
+    assert body["type"] == "video" and body["video"] == {"id": "77", "caption": "Recovery corner"}
+    with pytest.raises(SendError):  # never uploaded: nothing to send
+        await wa.send("222", "905550000001", video)
+    assert Outbound.from_payload(video.to_payload()) == video
+    with pytest.raises(ValueError):
+        Outbound.video_message("")

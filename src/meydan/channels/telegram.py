@@ -196,6 +196,14 @@ class Telegram:
                 message.media_mime or "image/jpeg", chat_id=chat,
                 **({"caption": message.caption} if message.caption else {}),
             )  # fmt: skip
+        elif message.kind == "video":
+            if message.media_bytes is None:  # the sender attaches the file (meydan.media)
+                raise SendError("video: no file attached", retryable=False)
+            sent = await self.call_with_file(
+                from_number, "sendVideo", "video", message.media_bytes,
+                message.media_mime or "video/mp4", chat_id=chat,
+                **({"caption": message.caption} if message.caption else {}),
+            )  # fmt: skip
         elif message.kind == "contact":
             first, _, last = (message.contact_name or "").partition(" ")
             sent = await self.call(

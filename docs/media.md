@@ -32,6 +32,18 @@ Outbound.image_message(key, caption=None, alt="Spring Cup poster")
 - WhatsApp takes JPEG, PNG and static WebP images up to 5 MB, 8-bit RGB(A), at most 4096 px on an
   edge: prepare the file before `media.put`.
 
+## A video (since v0.89.0)
+`Outbound.video_message(key, caption=None, alt=None)` goes the same way: kept with `media.put`,
+uploaded from the sending number (WhatsApp) or sent with the message (Telegram `sendVideo`),
+shown in transcripts as `[video: <alt>]` and the caption. meydan does not convert videos: the app
+gives the file the channel plays. WhatsApp takes MP4 (or 3GPP) up to 16 MB with H.264 video and
+AAC audio (one audio stream or none); Android's WhatsApp does not play H.264 High profile with
+B-frames, so encode main profile without them. A phone's own video (an iPhone's is HEVC in a
+QuickTime file) needs converting first, e.g. ffmpeg:
+`-c:v libx264 -profile:v main -bf 0 -pix_fmt yuv420p -c:a aac -movflags +faststart`, scaled and
+with a bitrate that keeps it under the size limit. Large files belong in object storage, behind
+your own `MediaStore`.
+
 ## Files people send us
 
 A person sends a photo; the agent should see it, the team should be able to open it, and it should

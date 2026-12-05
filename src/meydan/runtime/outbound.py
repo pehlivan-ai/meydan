@@ -399,8 +399,8 @@ class Outbox(_Part):
         return sent
 
     async def _with_media(self, row: dict[str, Any], message: Outbound) -> Outbound:
-        """The image as the channel takes it: an id for a file it already has (uploaded once per
-        sending number, reused while Meta keeps it), or else the file itself."""
+        """The image or video as the channel takes it: an id for a file it already has (uploaded
+        once per sending number, reused while Meta keeps it), or else the file itself."""
         from meydan import media  # here: meydan.media imports the runtime's tables
 
         u, key, store = self.t.media_uploads, message.media, self.rt.media_store
@@ -443,4 +443,4 @@ class Outbox(_Part):
                 await asyncio.to_thread(remember, media_id)
             return replace(message, channel_media_id=media_id)
         except media.MediaMissingError as e:
-            raise SendError(f"image: no file {e}", retryable=False) from None
+            raise SendError(f"{message.kind}: no file {e}", retryable=False) from None

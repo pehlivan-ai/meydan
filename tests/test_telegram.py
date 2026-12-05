@@ -285,3 +285,21 @@ async def test_a_template_with_an_image_header_goes_as_a_photo_with_its_text():
     [r] = seen
     assert r.url.path.endswith("/sendPhoto")
     assert b'name="photo"' in r.content and b"daily_plan" in r.content  # the caption: its text
+
+
+async def test_a_video_goes_with_the_file():
+    from dataclasses import replace
+
+    seen = []
+
+    def handle(request):
+        seen.append(request)
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 44}})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    video = replace(Outbound.video_message("v" * 64, caption="Köşe"), media_bytes=b"\x00\x00mp4",
+                    media_mime="video/mp4")  # fmt: skip
+    await Telegram([TOKEN], client=client).send("111", "900", video)
+    [r] = seen
+    assert r.url.path.endswith("/sendVideo")
+    assert b'name="video"' in r.content and b'name="caption"' in r.content

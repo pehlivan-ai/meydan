@@ -84,6 +84,24 @@ async def test_an_image_goes_up_once_per_number_and_is_sent_by_id(db):
     assert len(ch.uploads) == 2 and ch.ids[-1] == "media.2"
 
 
+async def test_a_video_goes_up_like_an_image_and_is_sent_by_id(db):
+    engine, t = db
+    mp4 = b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 64
+    with engine.begin() as c:
+        key = media.put(c, t, mp4, "video/mp4")
+
+    async def clip(turn):
+        return [Outbound.video_message(key, caption="the corner")]
+
+    ch = Uploading()
+    rt = runtime(db, clip, ch)
+    receive(rt, [msg("v1", "video?", T0)])
+    await rt.work_once()
+    await rt.send_once()
+    assert ch.uploads == [("222", len(mp4), "video/mp4")]
+    assert ch.ids == ["media.1"]
+
+
 async def test_a_channel_without_uploads_gets_the_file_itself(db):
     engine, t = db
     with engine.begin() as c:

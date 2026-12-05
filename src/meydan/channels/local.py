@@ -50,8 +50,8 @@ def render(message: Outbound) -> str:
         return f"[location {message.place or ''} {message.lat},{message.lng}]"
     if message.kind == "contact":
         return f"[contact {message.contact_name} {message.contact_phone}]"
-    if message.kind == "image":
-        return f"[image {message.media}] {message.caption or ''}".rstrip()
+    if message.kind in ("image", "video"):
+        return f"[{message.kind} {message.media}] {message.caption or ''}".rstrip()
     return message.text
 
 

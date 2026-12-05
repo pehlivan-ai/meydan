@@ -6,6 +6,14 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-05
+A video, as a person sends one.
+### Added
+- `Outbound.video_message(key, caption=, alt=, ref=, fallback=)`: a video from meydan.media,
+  uploaded from the sending number and sent by id on WhatsApp (`type: video`), sent with the file
+  on Telegram (`sendVideo`), refused on Instagram (not supported yet, as images). meydan does
+  not convert it: docs/media.md says what WhatsApp plays.
+
 ## [0.88.0] - 2026-12-05
 Audiences: whom something is for.
 ### Added

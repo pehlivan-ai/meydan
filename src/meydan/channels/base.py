@@ -165,10 +165,10 @@ class EndpointUpdate:
 @dataclass(frozen=True)
 class Outbound:
     """Something to send in a conversation: free-form text, an approved template, a location
-    (a map pin), choices (a question with options to tap), a contact card, an image or a link (a
-    text with one button that opens a web page)."""
+    (a map pin), choices (a question with options to tap), a contact card, an image, a video or
+    a link (a text with one button that opens a web page)."""
 
-    kind: Literal["text", "template", "location", "choices", "contact", "image", "link"]
+    kind: Literal["text", "template", "location", "choices", "contact", "image", "video", "link"]
     text: str = ""
     template: str | None = None
     language: str | None = None
@@ -198,7 +198,7 @@ class Outbound:
     contact_phone: str | None = None
     contact_org: str | None = None
     contact_title: str | None = None
-    # An image: the file's key in meydan.media and an optional caption under it.
+    # An image or a video: the file's key in meydan.media and an optional caption under it.
     media: str | None = None
     caption: str | None = None
     # A link: the text (`body`), the button's label and the page it opens (https). The app's code
@@ -366,6 +366,27 @@ class Outbound:
         text = "\n".join(x for x in (f"[image: {alt}]" if alt else "[image]", caption) if x)
         return cls(
             kind="image", text=text, media=media, caption=caption, ref=ref, fallback=fallback
+        )
+
+    @classmethod
+    def video_message(
+        cls,
+        media: str,
+        *,
+        caption: str | None = None,
+        alt: str | None = None,
+        ref: str | None = None,
+        fallback: "Outbound | None" = None,
+    ) -> "Outbound":
+        """A video, by its key in meydan.media (`media.put`): it arrives like a video someone
+        sent. The app makes the file what the channel plays (WhatsApp: MP4, H.264 video in the
+        main profile without B-frames and AAC audio, at most 16 MB; meydan does not convert
+        it). `caption`, `alt` and `fallback` as for `image_message`."""
+        if not media:
+            raise ValueError("a video needs a media key (meydan.media.put)")
+        text = "\n".join(x for x in (f"[video: {alt}]" if alt else "[video]", caption) if x)
+        return cls(
+            kind="video", text=text, media=media, caption=caption, ref=ref, fallback=fallback
         )
 
     @classmethod

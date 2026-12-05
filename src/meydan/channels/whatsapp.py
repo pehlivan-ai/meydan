@@ -634,6 +634,12 @@ class WhatsAppCloud:
             image: dict[str, Any] = {"id": message.channel_media_id}
             image |= {"caption": message.caption} if message.caption else {}
             body |= {"type": "image", "image": image}
+        elif message.kind == "video":
+            if not message.channel_media_id:  # the sender uploads first (meydan.media)
+                raise SendError("video: no media id (not uploaded)", retryable=False)
+            video: dict[str, Any] = {"id": message.channel_media_id}
+            video |= {"caption": message.caption} if message.caption else {}
+            body |= {"type": "video", "video": video}
         elif message.kind == "contact":
             # wa_id makes WhatsApp show "Message" and "Save contact" (without it: "Invite").
             name, _, rest = (message.contact_name or "").partition(" ")

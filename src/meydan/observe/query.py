@@ -300,6 +300,8 @@ def _parts(message: dict, channel: str) -> dict:
             media=message.get("media"), caption=message.get("caption"), alt=_alt(message)
         )
         out["text"] = message.get("caption")
+    elif kind == "video":  # shown as its words ("[video: ...]" and the caption) for now
+        out["text"] = message.get("text")
     elif kind == "location" and message.get("lat") is not None:
         out["location"] = LocationPart(
             lat=message["lat"], lng=message["lng"], name=message.get("place"),
