@@ -213,6 +213,10 @@ Outbound.choices_message(
 - `text` keeps the question and the options (`"question\n• A\n• B"`), so transcripts show what
   was offered.
 - Choices are free-form (no template): WhatsApp sends them only inside the 24 h window.
+- A photo above the question (since v0.91.0): `choices_message(..., media=key)`, a key from
+  `meydan.media.put`, uploaded by the sender like an image. WhatsApp shows it above reply buttons
+  only (a list has no picture): `choice_style` refuses a photo with a list. The question is then
+  the photo's words (up to 1024 characters with buttons).
 
 As with a pin, let the model name the options as its own field and build the message in code; for
 a form, take the options from your data, not from the model.

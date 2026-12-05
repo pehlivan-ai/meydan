@@ -6,6 +6,13 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.91.0] - 2026-12-05
+A photo above choices.
+### Added
+- `Outbound.choices_message(..., media=)`: a photo (a meydan.media key) above the question; on
+  WhatsApp the header of reply buttons, uploaded by the sender like an image; `choice_style`
+  refuses it with a list (WhatsApp lists take no picture). docs/reply.md.
+
 ## [0.90.0] - 2026-12-05
 Narrowing an audience: attributes and conditions.
 ### Added

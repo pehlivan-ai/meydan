@@ -148,6 +148,8 @@ def choice_style(message: Outbound) -> Literal["buttons", "list"]:
         and all(len(x.id) <= BUTTON_ID_MAX for x in c)
     ):
         return "buttons"
+    if message.media:
+        raise ValueError("a photo goes only above up to 3 short buttons, not with a list")
     problems = [
         f"over {ROWS_MAX} options" if len(c) > ROWS_MAX else "",
         f"question over {LIST_BODY_MAX} characters" if len(body) > LIST_BODY_MAX else "",
@@ -170,7 +172,13 @@ def _interactive(message: Outbound) -> dict[str, Any]:
         buttons = [
             {"type": "reply", "reply": {"id": c.id, "title": c.title}} for c in message.choices
         ]
-        return {"type": "button", "body": {"text": message.body}, "action": {"buttons": buttons}}
+        out: dict[str, Any] = {"type": "button", "body": {"text": message.body},
+                               "action": {"buttons": buttons}}  # fmt: skip
+        if message.media:  # a photo above the question, uploaded first by the sender
+            if not message.channel_media_id:
+                raise ValueError("choices header: no media id (not uploaded)")
+            out["header"] = {"type": "image", "image": {"id": message.channel_media_id}}
+        return out
     rows = [
         {"id": c.id, "title": c.title} | ({"description": c.description} if c.description else {})
         for c in message.choices

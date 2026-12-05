@@ -535,3 +535,29 @@ async def test_a_video_goes_by_its_uploaded_id_with_its_caption():
     assert Outbound.from_payload(video.to_payload()) == video
     with pytest.raises(ValueError):
         Outbound.video_message("")
+
+
+async def test_choices_with_a_photo_above_the_buttons():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"messages": [{"id": "wamid.P"}]})
+
+    from dataclasses import replace
+
+    from meydan.channels.base import Choice
+    from meydan.channels.whatsapp import choice_style
+
+    wa = cloud(handler)
+    yes, later = Choice("yes", "Katılıyorum"), Choice("later", "Saat gelsin bakarım")
+    m = Outbound.choices_message("Workshop 16:30'da.", [yes, later], media="p" * 64)
+    assert m.text.startswith("[image]\n") and Outbound.from_payload(m.to_payload()) == m
+    await wa.send("222", "905550000001", replace(m, channel_media_id="91"))
+    body = json.loads(seen[0].content)["interactive"]
+    assert body["type"] == "button" and body["header"] == {"type": "image", "image": {"id": "91"}}
+    with pytest.raises(SendError):  # never uploaded: nothing to send
+        await wa.send("222", "905550000001", m)
+    many = [Choice(str(i), f"Seçenek {i}") for i in range(4)]  # a list: no photo there
+    with pytest.raises(ValueError, match="photo"):
+        choice_style(Outbound.choices_message("Hangisi?", many, label="Seç", media="p" * 64))

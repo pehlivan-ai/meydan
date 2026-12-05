@@ -307,11 +307,13 @@ class Outbound:
         *,
         label: str | None = None,
         ref: str | None = None,
+        media: str | None = None,
     ) -> "Outbound":
         """A question with 1-10 options to tap; the picked option's `id` comes back
         (`reply_payload`). `text` keeps the question and the options, so transcripts show what
         was offered. How it looks is the channel's call (WhatsApp: up to 3 short options as
-        buttons, else a list opened by `label`)."""
+        buttons, else a list opened by `label`). `media`: a photo above the question (a key in
+        meydan.media; WhatsApp shows it with buttons only, not with a list)."""
         choices = tuple(choices)
         if not body.strip():
             raise ValueError("choices need a question")
@@ -323,9 +325,11 @@ class Outbound:
             raise ValueError("option ids must differ")
         if len({c.title.casefold() for c in choices}) < len(choices):
             raise ValueError("option titles must differ")
-        text = "\n".join([body, *(f"• {c.title}" for c in choices)])
+        text = "\n".join(
+            [*(["[image]"] if media else []), body, *(f"• {c.title}" for c in choices)]
+        )
         return cls(kind="choices", text=text, body=body, choices=choices, choices_label=label,
-                   ref=ref)  # fmt: skip
+                   ref=ref, media=media)  # fmt: skip
 
     @classmethod
     def contact_message(
