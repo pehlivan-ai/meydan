@@ -5,6 +5,15 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+
+## [0.88.0] - 2026-12-05
+Audiences: whom something is for.
+### Added
+- `meydan.audience`: `Audience` (a name, a label, a parameter model and the app's `resolve`),
+  `Audiences.members` (resolved when asked: each person once, in the app's order, parameters
+  checked), `reachable` (one query: who of them we may write to freely now: `open`, `closed`,
+  `never`). docs/audience.md.
+- `meydan.runtime.reach.reach_many`: `reach` for many actors in one query.
 ### Changed
 - meydan.visual moved to the repository's root (`visual/`), its own package beside the Python
   framework. Upgrade: take it as `github:pehlivan-ai/meydan#<tag>&path:visual` (was

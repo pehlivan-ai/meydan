@@ -9,11 +9,13 @@ so it follows the agent's reply instead of cutting into it (meydan.pay.notices).
 """
 
 import uuid
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Connection, func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 
 from meydan.runtime.tables import RuntimeTables
 
@@ -64,6 +66,44 @@ def reach(
     )  # fmt: skip
 
 
+def reach_many(
+    conn: Connection,
+    t: RuntimeTables,
+    rules: Any,
+    actor_ids: Iterable[uuid.UUID],
+    *,
+    channel: str | None = None,
+) -> dict[uuid.UUID, Reach]:
+    """`reach` for many people in one query: each one's last message (on `channel`, or any),
+    keyed by actor. Someone who never wrote is not in the result."""
+    ids = list(dict.fromkeys(actor_ids))
+    if not ids:
+        return {}
+    i, c = t.inbox, t.claims
+    q = (
+        select(
+            c.c.actor_id, i.c.channel, i.c.conversation_id, i.c.sender_identity_id, i.c.to,
+            i.c.sender, i.c.received_at, func.now().label("now"),
+        )
+        .join(c, c.c.identity_id == i.c.sender_identity_id)
+        .where(c.c.actor_id.in_(ids), c.c.state == "active", c.c.valid_to.is_(None))
+        .ext(distinct_on(c.c.actor_id))
+        .order_by(c.c.actor_id, i.c.received_at.desc())
+    )  # fmt: skip
+    if channel is not None:
+        q = q.where(i.c.channel == channel)
+    out = {}
+    for last in conn.execute(q):
+        window = rules.of(last.channel).reply_window
+        out[last.actor_id] = Reach(
+            channel=last.channel, conversation_id=last.conversation_id,
+            identity_id=last.sender_identity_id, to=last.to, sender=last.sender,
+            last_at=last.received_at,
+            window_open=window is None or last.now - last.received_at <= window,
+        )  # fmt: skip
+    return out
+
+
 def busy(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> bool:
     """Whether a turn will run or is running in this conversation: a message of theirs there is
     not answered yet (the worker marks it processed when its turn's reply is queued)."""
@@ -72,4 +112,4 @@ def busy(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> bool
     return conn.execute(q.limit(1)).first() is not None
 
 
-__all__ = ["Reach", "busy", "reach"]
+__all__ = ["Reach", "busy", "reach", "reach_many"]
