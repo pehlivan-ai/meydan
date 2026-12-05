@@ -76,11 +76,20 @@ on the parameters (an event's own questions) are given as `(conn, params) -> lis
 
 ```python
 TEAM = Attribute("team", "Partner", (Value("yes", "Has one"), Value("none", "None yet")))
-Audience("app.event.participants", "Participants", resolve=participants, params=EventParams,
-         attributes=[TEAM, Attribute("level", "Level")])
+Audience(
+    "app.event.participants",
+    "Participants",
+    resolve=participants,
+    params=EventParams,
+    attributes=[TEAM, Attribute("level", "Level")],
+)
 
-audiences.members(conn, name, params, where=[Condition("team", ("none",)),
-                                             Condition("level", ("Beginner", "Intermediate"))])
+audiences.members(
+    conn,
+    name,
+    params,
+    where=[Condition("team", ("none",)), Condition("level", ("Beginner", "Intermediate"))],
+)
 audiences.members(conn, name, params, only=[ada, ben])  # picked by hand
 audiences.facets(conn, name, params)  # each attribute's values and how many have each
 ```
