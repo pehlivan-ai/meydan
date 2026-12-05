@@ -50,6 +50,14 @@ def _now():
     return func.clock_timestamp()
 
 
+def asked_in(conn: Connection, t: RuntimeTables, expectation_id: uuid.UUID,
+             turn_id: uuid.UUID) -> None:  # fmt: skip
+    """Record the turn whose message carries the expectation's buttons, when the app sends them
+    itself (not through `ask`): a press answering that message is then its answer."""
+    e = t.expectations
+    conn.execute(update(e).where(e.c.id == expectation_id).values(turn_id=turn_id))
+
+
 def payload(token: str, option: str) -> str:
     """What a button sends back: expect:<token>:<option>."""
     return f"{PREFIX}:{token}:{option}"
@@ -407,8 +415,15 @@ class Expectations:
                 handler.on_close(conn, closed)
             return self._say(r.expired)
         answered = replied_to(conn, self.t, message)
-        if answered is not None and answered.ref not in (None, f"{PREFIX}:{exp.id}"):
-            return self._say(r.unknown)  # a token carried on some other message
+        # The press must answer the message that asked: known by its ref (`ask`) or by its turn
+        # (an app that sends the buttons in its own message, with its own ref, and records the
+        # turn on the expectation: `asked_in`). Else a token carried on some other message.
+        asking = answered is not None and (
+            answered.ref in (None, f"{PREFIX}:{exp.id}")
+            or (exp.turn_id is not None and answered.turn_id == exp.turn_id)
+        )
+        if answered is not None and not asking:
+            return self._say(r.unknown)
         if exp.identity_id is not None and owner(conn, self.t, exp.identity_id) != routed.actor_id:
             return self._say(r.not_yours)
         if option not in exp.options:

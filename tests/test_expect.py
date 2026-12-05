@@ -249,3 +249,25 @@ async def test_an_answer_the_agent_answers_is_recorded_and_reaches_its_turn(db):
         assert get(c, rt.t, exp.id).answer == "accept" and got == ["accept"]
         processed = c.scalar(select(i.c.processed_at).where(i.c.message_id == "in1"))
     assert processed is None  # a turn will run for it
+
+
+async def test_buttons_in_the_apps_own_message_are_known_by_its_turn(db):
+    """An app sends the buttons in a message with its own ref (to follow its reads), and records
+    the turn on the expectation: a press answering that message is the answer."""
+    from meydan.runtime.expect import asked_in
+
+    rt, _, seen = setup(db)
+    exp, row = await asked(rt)
+    with rt.engine.begin() as c:  # the app's own ref on the message, the turn not recorded
+        c.execute(update(rt.t.outbox).where(rt.t.outbox.c.id == row.id).values(ref="app:42"))
+        c.execute(update(rt.t.expectations).where(rt.t.expectations.c.id == exp.id)
+                  .values(turn_id=None))  # fmt: skip
+    accept = row.message["buttons"][0]
+    assert press(rt, "in1", accept, row.channel_message_id) == "This is no longer valid."
+    with rt.engine.connect() as c:
+        assert get(c, rt.t, exp.id).state == "pending"  # not known by its ref alone
+    with rt.engine.begin() as c:
+        asked_in(c, rt.t, exp.id, row.turn_id)
+    assert press(rt, "in2", accept, row.channel_message_id) == "ok accept"
+    with rt.engine.connect() as c:
+        assert get(c, rt.t, exp.id).state == "answered"

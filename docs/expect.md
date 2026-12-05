@@ -31,6 +31,13 @@ so a webhook delivered twice can't run the app's handler twice.
 
 Button payloads are `expect:<token>:<option>`; only the token's hash is stored.
 
+## Buttons in your own message
+`ask` sends the message and ties it to the expectation. An app that sends the buttons itself (its
+own ref on the message, to follow its reads) makes the expectation with `expect`, puts
+`payload(token, option)` on each button, sends the message, and records its turn with
+`asked_in(conn, tables, expectation.id, turn_id)` (since 0.94.0): a press answering that message
+is then its answer, and one answering another message is refused.
+
 ## In the agent's view
 `meydan.agent` puts what waits on someone's answer into each turn (`waiting`): the questions
 asked of this person with buttons, unanswered and in time (their words, until when), and what

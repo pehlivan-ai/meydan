@@ -6,6 +6,16 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-05
+Buttons in the app's own message.
+### Fixed
+- A press was refused as "no longer valid" when the buttons came in a message the app sent itself
+  with its own ref (to follow its reads), not through `ask`: the press was matched to the asking
+  message by its ref only. It is now also matched by the asking turn.
+### Added
+- `expect.asked_in(conn, tables, expectation_id, turn_id)`: record the turn whose message carries
+  the buttons, when the app sends them itself. docs/expect.md.
+
 ## [0.93.0] - 2026-12-05
 The reply window runs from when the person wrote.
 ### Fixed
