@@ -44,6 +44,74 @@ QuickTime file) needs converting first, e.g. ffmpeg:
 with a bitrate that keeps it under the size limit. Large files belong in object storage, behind
 your own `MediaStore`.
 
+## A video from a web page: convert it on the phone (a recipe)
+A team member picks a video on their phone in the app's web page. Converting it on the server
+would cost a small machine a minute of both cores for a short clip, while it also runs the
+agent. Do what a messaging app does instead: convert it on the device, before it is uploaded
+(**client-side transcoding**). The server only checks the result and keeps it.
+
+Why it is needed: since iOS 13.6.1 Safari gives a page the camera roll's original file, often
+HEVC in a QuickTime (`.mov`) file, which WhatsApp does not take. A messaging app compresses on
+the device as it sends; an app sending through an API is that sender, so the step is the app's.
+
+The browser has the codecs (WebCodecs: `VideoDecoder`, `VideoEncoder`; iOS Safari since 16.4,
+with `AudioEncoder` since 26). What a page needs on top is opening the file (demux) and writing
+the MP4 (mux). [Mediabunny](https://mediabunny.dev) does all of it in one call (MPL-2.0: fine
+as an unmodified dependency of an Apache-2.0 or closed app). ffmpeg.wasm also works, in software
+only (slow on a phone; its H.264 encoder, libx264, is GPL).
+
+```ts
+import {
+  ALL_FORMATS, BlobSource, BufferTarget, Conversion, Input, Mp4OutputFormat, Output, Quality,
+  canEncodeAudio,
+} from "mediabunny";
+import { registerAacEncoder } from "@mediabunny/aac-encoder";
+
+const MAX_BYTES = 15 * 1024 * 1024; // WhatsApp: 16 MB; keep room for the container
+const MAX_SECONDS = 60;
+
+export async function prepareVideo(file: File, onProgress?: (p: number) => void): Promise<Blob> {
+  if (!(await canEncodeAudio("aac"))) registerAacEncoder(); // Safari before 26: AAC in WASM
+  const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
+  const seconds = await input.computeDuration();
+  if (seconds > MAX_SECONDS) throw new Error(`at most ${MAX_SECONDS} seconds`);
+  const audio = 128_000;
+  const video = Math.min(8_000_000, (MAX_BYTES * 8) / seconds - audio); // bits per second
+  const edge = video >= 4_000_000 ? 1920 : 1280; // short clips 1080p, longer ones 720p
+  const track = await input.getPrimaryVideoTrack();
+  if (!track) throw new Error("no video in this file");
+  const wide = (await track.getDisplayWidth()) >= (await track.getDisplayHeight());
+  // only the long edge is set: the other follows the video's own aspect ratio (portrait too)
+  const size = wide ? { width: edge } : { height: edge };
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: "in-memory" }),
+                              target: new BufferTarget() });
+  const conversion = await Conversion.init({
+    input, output,
+    video: { codec: "avc", ...size, quality: new Quality({ bitrate: video }),
+             forceTranscode: true },
+    audio: { codec: "aac", quality: new Quality({ bitrate: audio }) },
+  });
+  if (!conversion.isValid) throw new Error("this video can't be converted here");
+  conversion.onProgress = (p) => onProgress?.(p);
+  await conversion.execute();
+  return new Blob([output.target.buffer!], { type: "video/mp4" });
+}
+```
+
+- **Size from the duration.** The bitrate is the size budget divided by the length: a short clip
+  gets 1080p, a longer one 720p, and nothing goes over the limit. Cap the length (60 s here).
+- **Show progress and keep the page open**: the work happens on the phone; leaving the page stops
+  it.
+- **The server still checks** what arrives: an MP4 with H.264 video and AAC audio, under the
+  limit. Android's WhatsApp does not play H.264 High profile with B-frames: look at the codec
+  string of the output (`avc1.4d…` is Main, `avc1.42…` Baseline) on the phones you support.
+- **No fallback to the server.** A browser that can't convert (older iOS) says so; the app does
+  not quietly move the work back to its machine.
+- **Measure first.** Whether iOS uses its hardware encoder through WebCodecs is not documented:
+  time a 20 to 30 second clip on a real phone before relying on it.
+- Shot in the page instead of picked (`MediaRecorder` on a camera stream): Safari writes MP4 with
+  H.264 and AAC itself; set `videoBitsPerSecond` from the same budget.
+
 ## Files people send us
 
 A person sends a photo; the agent should see it, the team should be able to open it, and it should
