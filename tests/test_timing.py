@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
 
 import pytest
-from conftest import T0, FakeChannel, msg, receive
+from conftest import FakeChannel, msg, receive
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 
@@ -29,6 +29,9 @@ from meydan.timing import (
     no_answer,
     reply_after,
 )
+
+# Messages written now: the reply window runs from when they wrote (meydan.runtime.reach).
+NOW = datetime.now(UTC)
 
 # The tests' ways to wait: docs/timing.md's example and a no_answer.
 WAITS = [
@@ -120,10 +123,10 @@ def due_now(rt) -> None:
 
 async def test_a_fragment_waits_and_the_question_after_it_is_answered_with_both(db):
     rt = setup(db, by_last_line())
-    receive(rt, [msg("w1", "so about saturday", T0)])
+    receive(rt, [msg("w1", "so about saturday", NOW)])
     await step(rt)
     assert sent(rt) == []
-    receive(rt, [msg("w2", "is court 5 free?", T0 + timedelta(seconds=4))])
+    receive(rt, [msg("w2", "is court 5 free?", NOW + timedelta(seconds=4))])
     await step(rt)
     assert sent(rt)[0] == "got: so about saturday\nis court 5 free?"
     assert turns[0].why == "send: a question"
@@ -136,7 +139,7 @@ async def test_a_fragment_waits_and_the_question_after_it_is_answered_with_both(
 
 async def test_nothing_to_answer_opens_no_turn(db):
     rt = setup(db, by_last_line())
-    receive(rt, [msg("w1", "thanks", T0)])
+    receive(rt, [msg("w1", "thanks", NOW)])
     await step(rt)
     assert sent(rt) == [] and turns == []
 
@@ -148,7 +151,7 @@ async def test_after_the_agent_wrote_only_a_kind_whose_next_step_is_theirs_looks
         return send("a question")
 
     rt = setup(db, still_writing)
-    receive(rt, [msg("w1", "court 5?", T0)])
+    receive(rt, [msg("w1", "court 5?", NOW)])
     await step(rt)
     assert sent(rt) == ["got: court 5?"]
     _, at, why = conversation(rt)
@@ -157,7 +160,7 @@ async def test_after_the_agent_wrote_only_a_kind_whose_next_step_is_theirs_looks
 
 async def test_when_the_next_step_is_theirs_the_agent_answers_now_and_looks_again_then(db):
     rt = setup(db, by_last_line())
-    receive(rt, [msg("w1", "I'll look tonight", T0)])
+    receive(rt, [msg("w1", "I'll look tonight", NOW)])
     await step(rt)
     assert sent(rt) == ["got: I'll look tonight"]  # "ok": now, not tonight
     assert turns[0].why.startswith("send (named_time): ")
@@ -171,7 +174,7 @@ async def test_when_the_next_step_is_theirs_the_agent_answers_now_and_looks_agai
 
 async def test_after_our_reply_a_follow_up_runs_if_they_do_not_answer_once(db):
     rt = setup(db, by_last_line())
-    receive(rt, [msg("w1", "any court free on saturday?", T0)])
+    receive(rt, [msg("w1", "any court free on saturday?", NOW)])
     await step(rt)  # answered; our reply has a "?"
     turns.clear()
 
@@ -179,7 +182,7 @@ async def test_after_our_reply_a_follow_up_runs_if_they_do_not_answer_once(db):
         return [Outbound.text_message("Court 5 at 10, shall I book it?")]
 
     rt.handler = offer
-    receive(rt, [msg("w2", "which one?", T0 + timedelta(seconds=5))])
+    receive(rt, [msg("w2", "which one?", NOW + timedelta(seconds=5))])
     await step(rt)
     _, at, why = conversation(rt)
     assert at is not None and why == "follow up (their_move): we offered a slot"
@@ -198,10 +201,10 @@ async def test_a_message_before_the_follow_up_drops_it(db):
         return [Outbound.text_message("Shall I book it?")]
 
     rt.handler = offer
-    receive(rt, [msg("w1", "court 5?", T0)])
+    receive(rt, [msg("w1", "court 5?", NOW)])
     await step(rt)
     assert conversation(rt).follow_up_at is not None
-    receive(rt, [msg("w2", "so", T0 + timedelta(seconds=30))])
+    receive(rt, [msg("w2", "so", NOW + timedelta(seconds=30))])
     assert conversation(rt).follow_up_at is None
 
 
@@ -213,12 +216,12 @@ async def test_a_message_during_a_follow_up_takes_over_even_after_it_acted(db):
         return [Outbound.text_message("Shall I book it?")]
 
     rt.handler = offer
-    receive(rt, [msg("w1", "court 5?", T0)])
+    receive(rt, [msg("w1", "court 5?", NOW)])
     await step(rt)
 
     async def follow_up_then_answer(turn):
         if not turn.messages:
-            receive(rt, [msg("w2", "is 6 free?", T0 + timedelta(minutes=5))])
+            receive(rt, [msg("w2", "is 6 free?", NOW + timedelta(minutes=5))])
             acted("hold_court")
             return [Outbound.text_message("I kept court 5 for you.")]
         told.append((list(turn.done), list(turn.unsent)))
@@ -250,7 +253,7 @@ async def test_a_failing_or_late_decider_answers_now_and_sets_no_follow_up(db, c
             return [Outbound.text_message("Shall I book it?")]
 
         rt.handler = offer
-        receive(rt, [msg(f"w-{decide.__name__}", "so", T0)])
+        receive(rt, [msg(f"w-{decide.__name__}", "so", NOW)])
         await step(rt)
         assert sent(rt) == ["Shall I book it?"]
         assert conversation(rt).follow_up_at is None
@@ -261,7 +264,7 @@ async def test_a_failing_or_late_decider_answers_now_and_sets_no_follow_up(db, c
 async def test_a_channel_whose_messages_are_whole_is_not_asked(db):
     asked: list[Moment] = []
     rt = setup(db, by_last_line(asked), rules=DEFAULT.but(whatsapp={"in_pieces": False}))
-    receive(rt, [msg("w1", "so", T0)])
+    receive(rt, [msg("w1", "so", NOW)])
     await rt.bus_once()
     await rt.work_once()
     assert asked == [] and turns[0].why == "whole"
@@ -373,7 +376,7 @@ async def test_operations_set_it_from_the_environment(monkeypatch):
 
 async def test_without_follow_ups_a_time_they_name_is_answered_and_never_looked_at_again(db):
     rt = setup(db, by_last_line(), follow_ups=0)
-    receive(rt, [msg("w1", "I'll look tonight", T0)])
+    receive(rt, [msg("w1", "I'll look tonight", NOW)])
     await step(rt)
     assert sent(rt) == ["got: I'll look tonight"]
     assert conversation(rt).follow_up_at is None
@@ -385,7 +388,7 @@ async def test_a_quiet_look_sends_nothing_and_sets_the_next_look_it_asked_for(db
     from meydan.observe.context import current_turn  # noqa: PLC0415
 
     rt = setup(db, by_last_line())
-    receive(rt, [msg("w1", "any court free on saturday?", T0)])
+    receive(rt, [msg("w1", "any court free on saturday?", NOW)])
     await step(rt)
     later = datetime.now(ZoneInfo("UTC")) + timedelta(hours=2)
 
@@ -513,8 +516,8 @@ async def test_what_a_reply_could_not_send_is_told_to_the_next_turn(db):
         return [Outbound.text_message("Here it is.")]
 
     rt.handler = card_left_out
-    receive(rt, [msg("l1", "send the card?", T0)])
+    receive(rt, [msg("l1", "send the card?", NOW)])
     await step(rt)
-    receive(rt, [msg("l2", "where is it?", T0 + timedelta(seconds=30))])
+    receive(rt, [msg("l2", "where is it?", NOW + timedelta(seconds=30))])
     await step(rt)
     assert tuple(turns[0].left_out) == () and tuple(turns[-1].left_out) == ("pay_link",)

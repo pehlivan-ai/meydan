@@ -2,10 +2,10 @@
 writing as yourself, and its HTTP surface."""
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from conftest import T0, FakeChannel, msg, receive, runtime
+from conftest import FakeChannel, msg, receive, runtime
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, update
@@ -15,6 +15,9 @@ from meydan.auth import AuthConfig, issue_service_key
 from meydan.auth.web import Auth
 from meydan.channels.base import Outbound
 from meydan.operator.web import routes as operator_routes
+
+# Messages written now: the reply window runs from when they wrote (meydan.runtime.reach).
+NOW = datetime.now(UTC)
 
 ANNA = "+15550003001"  # fake numbers: this is a public repository
 
@@ -27,7 +30,7 @@ async def agent(turn):
 async def world(db):
     channel = FakeChannel()
     rt = runtime(db, agent, channel)
-    receive(rt, [msg("a1", "hello", T0, sender=ANNA)])
+    receive(rt, [msg("a1", "hello", NOW, sender=ANNA)])
     await rt.work_once()
     with rt.engine.connect() as c:
         conv = c.scalar(select(rt.t.inbox.c.conversation_id))
@@ -52,7 +55,7 @@ async def test_each_reader_has_their_own_unread(world):
         assert operator.unread(c, rt.t, "bora", [conv]) == {
             conv: 1
         }  # someone else's mark is theirs
-    receive(rt, [msg("a2", "still there?", T0, sender=ANNA)])
+    receive(rt, [msg("a2", "still there?", NOW, sender=ANNA)])
     with rt.engine.connect() as c:
         assert operator.unread(c, rt.t, "ada", [conv]) == {conv: 1}
 
@@ -61,7 +64,7 @@ async def test_a_taken_over_conversation_waits_and_the_agent_answers_after_handb
     rt, _, conv = world
     with rt.engine.begin() as c:
         operator.takeover(c, rt.t, conv, "ada")
-    receive(rt, [msg("a2", "anyone?", T0, sender=ANNA)])
+    receive(rt, [msg("a2", "anyone?", NOW, sender=ANNA)])
     await rt.work_once()
     assert [a for a, _ in outs(rt, conv)] == ["agent"]  # nothing while it is taken over
     i = rt.t.inbox
@@ -86,7 +89,7 @@ async def test_a_takeover_while_the_agent_thinks_stops_its_reply(db):
 
     rt = runtime(db, slow, FakeChannel())
     holder["rt"] = rt
-    receive(rt, [msg("b1", "hi", T0, sender=ANNA)])
+    receive(rt, [msg("b1", "hi", NOW, sender=ANNA)])
     await rt.work_once()
     o = rt.t.outbox
     with rt.engine.connect() as c:
@@ -113,7 +116,7 @@ async def test_someone_elses_takeover_is_not_overwritten_unless_asked(world):
 
 async def test_writing_never_shortens_a_takeover_and_what_staff_answered_stays_answered(world):
     rt, _, conv = world
-    receive(rt, [msg("a2", "a question", T0, sender=ANNA)])
+    receive(rt, [msg("a2", "a question", NOW, sender=ANNA)])
     with rt.engine.begin() as c:
         operator.takeover(c, rt.t, conv, "ada")  # until handed back
         ada = operator.staff_actor(c, rt.t, "crm:user/7", "Ada")

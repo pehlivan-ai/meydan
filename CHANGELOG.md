@@ -6,6 +6,20 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-05
+The reply window runs from when the person wrote.
+### Fixed
+- The reply window was measured from when a message reached us (`received_at`), not from when
+  the person wrote it. A channel delivering hours late (WhatsApp redelivering after an outage)
+  left meydan thinking the window was open after it had closed by the channel's clock: free-form
+  messages failed (WhatsApp 131047) where a template was needed. Now everything that decides the
+  window measures from `wrote_at` (`meydan.runtime.reach.wrote_at`: the channel's timestamp,
+  never later than the arrival): `reach`, `reach_many`, `audience.reachable`, the outbox's
+  `wait="window"`, `operator.window` and the worker's give-up horizon.
+### Upgrade
+- Nothing to migrate. Apps computing the window themselves from `received_at` should use
+  `wrote_at(inbox)` (tests that write messages with a fixed old date now see a closed window).
+
 ## [0.92.0] - 2026-12-05
 Answers the agent replies to; several photos at once.
 ### Added

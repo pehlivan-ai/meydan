@@ -203,3 +203,18 @@ def test_facets_count_each_value_known_ones_first():
     assert [n for _, n in team.counts] == [0, 2] and [n for _, n in group.counts] == [1, 0]
     assert [x.key for x in a.attributes(None, "test.field", {"event_id": 1})] == [
         "team", "level", "group"]  # fmt: skip
+
+
+def test_the_window_runs_from_when_they_wrote_not_when_it_reached_us(w):
+    """A message delivered late (WhatsApp redelivering after an outage): written 25 hours ago,
+    arrived a moment ago. By WhatsApp's clock the window has closed."""
+    engine, t, rt = w
+    now = datetime.now(UTC)
+    late = writes(rt, t, "+905550000304", now - timedelta(minutes=1))
+    with engine.begin() as c:
+        c.execute(update(t.inbox).where(t.inbox.c.sender == "+905550000304")
+                  .values(sent_at=now - timedelta(hours=25)))  # fmt: skip
+    with engine.connect() as c:
+        [p] = reachable(c, t, rt.rules, [Member(late)])
+    assert p.status == "closed"
+    assert now - p.reach.last_at > timedelta(hours=24)

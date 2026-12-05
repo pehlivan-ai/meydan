@@ -25,6 +25,7 @@ from meydan.observe.record import write_turn
 from meydan.runtime.failures import Failure, classify
 from meydan.runtime.follow_up import drop as drop_follow_up
 from meydan.runtime.follow_up import follow_up
+from meydan.runtime.reach import wrote_at
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import Turn, _clock, _Part
 
@@ -541,7 +542,7 @@ class Worker(_Part):
         kind, group, retry_after = classify(exc)
         with self.engine.begin() as conn:
             attempts, first, now = conn.execute(
-                select(func.max(i.c.attempts) + 1, func.min(i.c.received_at), _clock()).where(
+                select(func.max(i.c.attempts) + 1, func.min(wrote_at(i)), _clock()).where(
                     i.c.id.in_(ids)
                 )
             ).one()

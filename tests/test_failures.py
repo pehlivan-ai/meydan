@@ -2,7 +2,7 @@
 is down for an hour is not a poison message, and credits that ran out are not worth retrying.
 Real Postgres 18 for the runtime; the clock is moved by moving `retry_at`."""
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import T0, FakeChannel, msg, receive, runtime
@@ -12,6 +12,9 @@ from sqlalchemy import select, update
 from meydan.channels.base import Outbound
 from meydan.rules import DEFAULT
 from meydan.runtime.failures import NeedsHumanError, PermanentError, TransientError, classify
+
+# Messages written now: the reply window runs from when they wrote (meydan.runtime.reach).
+NOW = datetime.now(UTC)
 
 M = "some-model"
 
@@ -94,7 +97,7 @@ async def test_a_provider_that_is_down_puts_the_turn_off_and_answers_when_it_is_
     handler = Flaky(ai.ModelOverloadedError(M, "busy"), ai.ModelOverloadedError(M, "busy"))
     rt = runtime(db, handler, ch, max_turn_attempts=1)  # a poison guard of one does not apply
     rt.on_delay, rt.on_failure = said, said
-    receive(rt, [msg("w1", "selam", T0)])
+    receive(rt, [msg("w1", "selam", NOW)])
 
     await rt.work_once()
     row = inbox(rt)
@@ -115,7 +118,7 @@ async def test_credits_that_ran_out_stop_the_turn_at_once(db):
     handler = Flaky(ai.ModelQuotaExceededError(M, "no credits"))
     rt = runtime(db, handler, ch)
     rt.on_delay, rt.on_failure = said, said
-    receive(rt, [msg("w1", "selam", T0)])
+    receive(rt, [msg("w1", "selam", NOW)])
     await rt.work_once()
     assert handler.tries == 1
     assert inbox(rt).error.startswith("gave up, quota_exhausted")
@@ -127,7 +130,7 @@ async def test_a_failure_nobody_names_is_tried_a_few_times_then_given_up(db):
     handler = Flaky(*(RuntimeError("a bug") for _ in range(5)))
     rt = runtime(db, handler, ch, max_turn_attempts=3)
     rt.on_delay, rt.on_failure = None, said
-    receive(rt, [msg("w1", "selam", T0)])
+    receive(rt, [msg("w1", "selam", NOW)])
     for _ in range(5):
         await rt.work_once()
     assert handler.tries == 3
@@ -140,7 +143,7 @@ async def test_a_turn_is_given_up_when_the_channel_no_longer_lets_us_answer(db):
     rt = runtime(db, handler, ch)
     rt.rules = DEFAULT.but(whatsapp={"reply_window": timedelta(seconds=10)})  # shorter than a wait
     rt.on_delay, rt.on_failure = said, said
-    receive(rt, [msg("w1", "selam", T0)])
+    receive(rt, [msg("w1", "selam", NOW)])
     await rt.work_once()
     assert inbox(rt).processed_at is not None
     assert await sent(rt, ch) == ["gave up: model_unavailable"]
@@ -150,9 +153,9 @@ async def test_a_new_message_tries_a_turn_that_was_put_off_at_once(db):
     ch = FakeChannel()
     handler = Flaky(ai.ModelOverloadedError(M, "busy"))
     rt = runtime(db, handler, ch)
-    receive(rt, [msg("w1", "selam", T0)])
+    receive(rt, [msg("w1", "selam", NOW)])
     await rt.work_once()
     assert await rt.work_once() == 0
-    receive(rt, [msg("w2", "orada mısınız", T0 + timedelta(seconds=40))])
+    receive(rt, [msg("w2", "orada mısınız", NOW + timedelta(seconds=40))])
     assert await rt.work_once() == 1  # both messages, in one turn
     assert await sent(rt, ch) == ["cevap"]

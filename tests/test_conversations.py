@@ -5,6 +5,7 @@ import asyncio
 import json
 import time
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 from conftest import T0, FakeChannel, msg, receive, runtime
@@ -23,6 +24,9 @@ from meydan.observe.query import NEED_TO_KNOW
 from meydan.observe.web import routes as observe_routes
 from meydan.operator.web import routes as operator_routes
 from meydan.runtime import identity
+
+# Messages written now: the reply window runs from when they wrote (meydan.runtime.reach).
+NOW = datetime.now(UTC)
 
 ANNA = "+15550004001"  # fake numbers: this is a public repository
 
@@ -58,7 +62,7 @@ async def test_an_exchange_is_heard_as_it_happens_each_change_with_a_newer_versi
     channel = FakeChannel()
     rt = runtime(db, agent, channel)
     async with hub.subscribe(conversations.PREFIX) as sub:
-        receive(rt, [msg("a1", "hello", T0, sender=ANNA)])
+        receive(rt, [msg("a1", "hello", NOW, sender=ANNA)])
         await rt.work_once()
         await rt.send_once()
         [(_, _, _)] = channel.sent
@@ -97,7 +101,7 @@ async def test_an_exchange_is_heard_as_it_happens_each_change_with_a_newer_versi
 
 async def test_takeover_cancels_the_agents_unsent_reply_then_handback_and_read_are_heard(db, hub):
     rt = runtime(db, agent)
-    receive(rt, [msg("a1", "hello", T0, sender=ANNA)])
+    receive(rt, [msg("a1", "hello", NOW, sender=ANNA)])
     await rt.work_once()  # its reply is queued, not sent
     conv = conversation_of(rt)
     async with hub.subscribe(conversations.PREFIX, key=conv) as sub:
@@ -126,12 +130,12 @@ async def test_a_message_that_arrives_while_the_agent_thinks_does_not_wait_for_i
         return [Outbound.text_message("late")]
 
     rt = runtime(db, slow)
-    receive(rt, [msg("a1", "hello", T0, sender=ANNA)])
+    receive(rt, [msg("a1", "hello", NOW, sender=ANNA)])
     turn = asyncio.create_task(rt.work_once())
     await asyncio.wait_for(thinking.wait(), 5)
     started = time.monotonic()
     await asyncio.wait_for(
-        asyncio.to_thread(receive, rt, [msg("a2", "and another thing", T0, sender=ANNA)]), 5
+        asyncio.to_thread(receive, rt, [msg("a2", "and another thing", NOW, sender=ANNA)]), 5
     )  # the turn holds no lock on the conversation while the model thinks
     assert time.monotonic() - started < 2
     go.set()
@@ -158,7 +162,7 @@ def test_who_hears_what():
 
 async def test_http_stream_presence_desk_and_an_audited_send(db):
     rt = runtime(db, agent)
-    receive(rt, [msg("a1", "hello", T0, sender=ANNA)])
+    receive(rt, [msg("a1", "hello", NOW, sender=ANNA)])
     await rt.work_once()
     conv = conversation_of(rt)
     auth = Auth(rt.engine, rt.t, AuthConfig(audience="ops"), secure_cookies=False)

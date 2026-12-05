@@ -1,5 +1,9 @@
 """Reaching a person outside a turn: where they last wrote, and whether we may write freely there.
 
+The reply window runs from when the person wrote (the channel's timestamp, `sent_at`), not from
+when the message reached us: a channel may deliver hours late (WhatsApp redelivering after an
+outage), and its window has closed by its own clock. `wrote_at` is the earlier of the two.
+
 A message we start (a payment card, a reminder, a confirmation) goes where the person last wrote
 to us: that conversation, from the endpoint they wrote to, to the address they wrote from. Inside
 the channel's reply window (meydan/rules.py: WhatsApp 24 hours) it may be free-form; outside it,
@@ -16,8 +20,14 @@ from typing import Any
 
 from sqlalchemy import Connection, func, select
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.sql.elements import ColumnElement
 
 from meydan.runtime.tables import RuntimeTables
+
+
+def wrote_at(inbox: Any) -> ColumnElement[Any]:
+    """When the person wrote a message: the channel's timestamp, never later than its arrival."""
+    return func.least(inbox.c.sent_at, inbox.c.received_at)
 
 
 @dataclass(frozen=True)
@@ -27,7 +37,7 @@ class Reach:
     identity_id: uuid.UUID | None  # the address they wrote from
     to: str  # our endpoint they wrote to: we write from it
     sender: str  # their address on the channel: we write to it
-    last_at: datetime  # their last message
+    last_at: datetime  # when they wrote their last message (wrote_at)
     window_open: bool  # free-form allowed now
 
 
@@ -45,11 +55,11 @@ def reach(
     q = (
         select(
             i.c.channel, i.c.conversation_id, i.c.sender_identity_id, i.c.to, i.c.sender,
-            i.c.received_at, func.now().label("now"),
+            wrote_at(i).label("wrote_at"), func.now().label("now"),
         )
         .join(c, c.c.identity_id == i.c.sender_identity_id)
         .where(c.c.actor_id == actor_id, c.c.state == "active", c.c.valid_to.is_(None))
-        .order_by(i.c.received_at.desc())
+        .order_by(wrote_at(i).desc())
         .limit(1)
     )  # fmt: skip
     if channel is not None:
@@ -61,8 +71,8 @@ def reach(
     return Reach(
         channel=last.channel, conversation_id=last.conversation_id,
         identity_id=last.sender_identity_id, to=last.to, sender=last.sender,
-        last_at=last.received_at,
-        window_open=window is None or last.now - last.received_at <= window,
+        last_at=last.wrote_at,
+        window_open=window is None or last.now - last.wrote_at <= window,
     )  # fmt: skip
 
 
@@ -83,12 +93,12 @@ def reach_many(
     q = (
         select(
             c.c.actor_id, i.c.channel, i.c.conversation_id, i.c.sender_identity_id, i.c.to,
-            i.c.sender, i.c.received_at, func.now().label("now"),
+            i.c.sender, wrote_at(i).label("wrote_at"), func.now().label("now"),
         )
         .join(c, c.c.identity_id == i.c.sender_identity_id)
         .where(c.c.actor_id.in_(ids), c.c.state == "active", c.c.valid_to.is_(None))
         .ext(distinct_on(c.c.actor_id))
-        .order_by(c.c.actor_id, i.c.received_at.desc())
+        .order_by(c.c.actor_id, wrote_at(i).desc())
     )  # fmt: skip
     if channel is not None:
         q = q.where(i.c.channel == channel)
@@ -98,8 +108,8 @@ def reach_many(
         out[last.actor_id] = Reach(
             channel=last.channel, conversation_id=last.conversation_id,
             identity_id=last.sender_identity_id, to=last.to, sender=last.sender,
-            last_at=last.received_at,
-            window_open=window is None or last.now - last.received_at <= window,
+            last_at=last.wrote_at,
+            window_open=window is None or last.now - last.wrote_at <= window,
         )  # fmt: skip
     return out
 
@@ -112,4 +122,4 @@ def busy(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> bool
     return conn.execute(q.limit(1)).first() is not None
 
 
-__all__ = ["Reach", "busy", "reach", "reach_many"]
+__all__ = ["Reach", "busy", "reach", "reach_many", "wrote_at"]

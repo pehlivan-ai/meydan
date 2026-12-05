@@ -33,6 +33,7 @@ from sqlalchemy.dialects.postgresql import insert
 from meydan import conversations
 from meydan.channels.base import Address, Outbound
 from meydan.runtime import identity
+from meydan.runtime.reach import wrote_at
 from meydan.runtime.tables import RuntimeTables
 
 
@@ -145,9 +146,9 @@ def window(conn: Connection, runtime, conversation_id: uuid.UUID) -> Window | No
     """The reply window of a conversation, from their last message; None if they never wrote."""
     i = runtime.t.inbox
     last = conn.execute(
-        select(i.c.channel, i.c.received_at, func.now().label("now"))
+        select(i.c.channel, wrote_at(i).label("wrote_at"), func.now().label("now"))
         .where(i.c.conversation_id == conversation_id)
-        .order_by(i.c.received_at.desc())
+        .order_by(wrote_at(i).desc())
         .limit(1)
     ).first()
     if last is None:
@@ -155,7 +156,8 @@ def window(conn: Connection, runtime, conversation_id: uuid.UUID) -> Window | No
     span = runtime.rules.of(last.channel).reply_window  # the channel's rules, meydan/rules.py
     if span is None:
         return Window(True, None, last.channel)
-    return Window(last.now - last.received_at <= span, last.received_at + span, last.channel)
+    # from when they wrote, not when it reached us (meydan.runtime.reach.wrote_at)
+    return Window(last.now - last.wrote_at <= span, last.wrote_at + span, last.channel)
 
 
 def desk(conn: Connection, runtime, conversation_id: uuid.UUID, may_write: bool) -> Desk | None:
