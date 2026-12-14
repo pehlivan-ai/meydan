@@ -5,6 +5,12 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Added
+- docs/backends.md: an app acting for a person in a company's own system, written for that
+  system's IT. One person and a reason per request (a turn, a touchpoint), OAuth token exchange
+  (RFC 8693) with the reason in `authorization_details` (RFC 9396) as one way among any, what the
+  app keeps and passes to its model, and what a compromised app can do at each level of proof.
+  A design: no code yet.
 
 ## [0.94.0] - 2026-12-05
 Buttons in the app's own message.
