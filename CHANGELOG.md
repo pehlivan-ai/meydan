@@ -6,6 +6,14 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.97.1] - 2026-12-17
+An answer that arrives while its question is being sent.
+### Fixed
+- `meydan.runtime.expect`: closing an expectation no longer waits for its asking message while the
+  sender holds it. The two took the message's and the conversation's rows in opposite order and
+  could deadlock (since 0.72.0). When the sender lost, the question had left but was not recorded,
+  and went again. A question being sent is now left to the sender: too late to cancel.
+
 ## [0.97.0] - 2026-12-17
 Two moments every team wants on its phones.
 ### Added
