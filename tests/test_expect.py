@@ -1,6 +1,7 @@
 """Expectations: what we wait for, completed once by a matching answer (runtime.expect).
 Real Postgres 18 (see test_runtime.py). Fake numbers and ids only."""
 
+import asyncio
 from dataclasses import replace
 from datetime import timedelta
 
@@ -149,6 +150,45 @@ def test_a_closed_expectation_cancels_its_message_not_sent_yet(db):
     with rt.engine.connect() as c:
         row = c.execute(select(o).where(o.c.ref == f"expect:{exp.id}")).one()
     assert row.status == "cancelled" and "cancelled" in row.last_error
+
+
+async def test_an_answer_while_its_question_is_being_sent_waits_for_nobody(db):
+    """The sender holds the question's row until it has recorded the send. An answer that waited
+    for that row, holding the conversation's, deadlocked with it."""
+    rt, _, seen = setup(db)
+    buttons: dict[str, str] = {}
+    pressing: list[asyncio.Task] = []
+    send = rt.channel.send
+
+    async def pressed_while_sending(from_number, to, message):
+        if not pressing:
+            pressing.append(asyncio.create_task(
+                asyncio.to_thread(press, rt, "in1", buttons["accept"], None)
+            ))  # fmt: skip
+            await asyncio.wait(pressing, timeout=2)
+        return await send(from_number, to, message)
+
+    rt.channel.send = pressed_while_sending
+
+    def message(b):
+        buttons.update(b)
+        return Outbound.template_message("invite", "tr", buttons=(b["accept"], b["decline"]))
+
+    with rt.engine.begin() as c:
+        exp = ask(
+            c, rt, kind="invite", channel="whatsapp", endpoint=ENDPOINT,
+            address=Address("tel", PHONE), name="Ada", options=("accept", "decline"),
+            ttl=timedelta(days=7), message=message,
+        )  # fmt: skip
+    await rt.send_once()
+    await pressing[0]
+    o = rt.t.outbox
+    with rt.engine.connect() as c:
+        assert get(c, rt.t, exp.id).state == "answered"
+        rows = c.execute(select(o.c.ref, o.c.status).order_by(o.c.id)).all()
+    assert [r.status for r in rows] == ["sent", "sent"]  # the question, then what its answer says
+    assert rows[0].ref == f"expect:{exp.id}" and len(rt.channel.sent) == 2  # each went once
+    assert [a for a, _ in seen["answer"]] == ["accept"]
 
 
 async def test_on_pending_refuse_resend_allow(db):

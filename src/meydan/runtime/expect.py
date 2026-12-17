@@ -197,10 +197,17 @@ def _close(
     if row is None:
         return None
     # Its asking message, if it hasn't gone yet (waiting to send, or held for a template in
-    # review), is no longer worth sending: nobody can answer it any more.
+    # review), is no longer worth sending: nobody can answer it any more. One the sender holds
+    # is going out now: too late to cancel, and never waited for (SKIP LOCKED). The sender then
+    # takes the conversation's row, which an arriving answer already holds.
+    unsent = (
+        select(o.c.id)
+        .where(o.c.ref == f"{PREFIX}:{expectation_id}", o.c.status.in_(("pending", "held")))
+        .with_for_update(skip_locked=True)
+    )
     cancelled = conn.execute(
         update(o)
-        .where(o.c.ref == f"{PREFIX}:{expectation_id}", o.c.status.in_(("pending", "held")))
+        .where(o.c.id.in_(unsent))
         .values(status="cancelled", last_error=f"its expectation closed ({state})",
                 updated_at=_now())
         .returning(o.c.id, o.c.conversation_id, o.c.status)
