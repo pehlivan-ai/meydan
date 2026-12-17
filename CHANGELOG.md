@@ -6,6 +6,17 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-17
+What the agent knows, kept as data people edit.
+### Added
+- `meydan.facts` (experimental, optional): facts an agent says that are not data the app's code
+  acts on. One live fact per (subject, topic): `says`, `say_when` (bring it up unasked only
+  then), `position`. `Facts.put` / `remove` write a version for every change (who, when, what it
+  said) and an audit row; saying the same again writes nothing. `of(conn, subjects)` in the order
+  asked: what an agent reads. `history`. `routes(facts, engine, auth)`: a team's screen behind
+  `facts:read` / `facts:write`. Tables `meydan_facts`, `meydan_fact_versions` (`define_tables`,
+  classed catalog). docs/facts.md.
+
 ## [0.95.0] - 2026-12-17
 A touchpoint with a picture, and one approved with numbered parameters.
 ### Added
