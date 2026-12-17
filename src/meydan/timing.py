@@ -228,11 +228,12 @@ class TimingSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
 
     enabled: bool = Field(True, validation_alias=AliasChoices("TIMING", "timing"))
-    patience: Patience = Field(
-        "normal", validation_alias=AliasChoices("TIMING_PATIENCE", "timing_patience")
+    # None: not set, the app's own choice stands (a default here would overrule it unasked).
+    patience: Patience | None = Field(
+        None, validation_alias=AliasChoices("TIMING_PATIENCE", "timing_patience")
     )
-    follow_ups: int = Field(
-        1, ge=0, validation_alias=AliasChoices("TIMING_FOLLOW_UPS", "timing_follow_ups")
+    follow_ups: int | None = Field(
+        None, ge=0, validation_alias=AliasChoices("TIMING_FOLLOW_UPS", "timing_follow_ups")
     )
 
     @field_validator("enabled", mode="before")
@@ -310,14 +311,14 @@ class Timing:
         cls, model: Any, waits: "Sequence[WaitKind] | type[BaseModel] | None" = None, **options: Any
     ) -> "Timing | None":
         """Timing as operations set it in the environment (`TimingSettings`): None when
-        TIMING=off. `options` are the app's (timeout_s, clock, ...); the environment's patience
-        and follow-ups come before the app's."""
+        TIMING=off. `options` are the app's (timeout_s, clock, follow_ups, ...); a patience or
+        follow-ups the environment sets comes before the app's, one it leaves unset does not."""
         ops = TimingSettings()
         if not ops.enabled:
             return None
-        return cls(
-            model, waits, **{**options, "patience": ops.patience, "follow_ups": ops.follow_ups}
-        )
+        set_ = {k: v for k, v in (("patience", ops.patience), ("follow_ups", ops.follow_ups))
+                if v is not None}  # fmt: skip
+        return cls(model, waits, **{**options, **set_})
 
     @property
     def hold_new_s(self) -> float:

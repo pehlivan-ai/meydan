@@ -21,6 +21,9 @@ A touchpoint with a picture, and one approved with numbered parameters.
 - `Touchpoints.message(..., recall=, fallback=)`, as on any message.
 ### Changed
 - A touchpoint's digest includes its header: one that gains or loses a picture is synced again.
+### Fixed
+- `Timing.from_env`: a `TIMING_PATIENCE` or `TIMING_FOLLOW_UPS` the environment does not set no
+  longer overrules the app's own (`follow_ups=0` became 1 when nothing was set).
 
 ## [0.94.0] - 2026-12-05
 Buttons in the app's own message.
