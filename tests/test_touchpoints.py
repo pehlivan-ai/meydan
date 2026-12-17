@@ -10,7 +10,7 @@ import pytest
 from conftest import FakeChannel, msg, receive, runtime
 from sqlalchemy import select
 
-from meydan.channels.base import TemplateUpdate
+from meydan.channels.base import Outbound, TemplateUpdate
 from meydan.runtime import templates
 from meydan.touchpoints import (
     Button,
@@ -118,3 +118,56 @@ async def test_in_the_window_a_touchpoint_in_review_goes_free_form_with_its_own_
     assert row.status == "sent" and row.message["kind"] == "choices"
     assert [x["title"] for x in row.message["choices"]] == ["I'll take it", "Pass it on"]
     assert row.message["touchpoint"] == "spot_open"
+
+
+# A picture above the words (a different one each time), and a template approved at Meta with
+# numbered parameters: both are a touchpoint's own words.
+SCHEDULE = Touchpoint(
+    "coach_schedule", "utility", purpose="each evening, a coach's lessons tomorrow, as a picture",
+    words={"en": Words("Hello {{1}}, your lessons tomorrow.", examples={"1": "Sam"},
+                       header="image")},
+)  # fmt: skip
+
+
+def test_an_image_header_carries_its_picture_and_never_goes_without_it():
+    points = Touchpoints(None, [SCHEDULE, NOTE])  # type: ignore[arg-type]
+    fallback = Outbound.text_message("Tomorrow: 10:00 Pilates")
+    m = points.message("coach_schedule", "en", {"1": "Sam"}, media="k1", ref="r",
+                       recall="[schedule]", fallback=fallback)  # fmt: skip
+    assert (m.kind, m.template, m.media, m.params) == ("template", "coach_schedule", "k1",
+                                                        {"1": "Sam"})  # fmt: skip
+    assert (m.text, m.recall, m.fallback) == ("Hello Sam, your lessons tomorrow.", "[schedule]",
+                                              fallback)  # fmt: skip
+    with pytest.raises(TouchpointError) as no_picture:
+        points.message("coach_schedule", "en", {"1": "Sam"})
+    with pytest.raises(TouchpointError) as stray:
+        points.message("note", "en", {"name": "Ada"}, media="k1")
+    assert (no_picture.value.reason, stray.value.reason) == ("media", "media")
+
+
+def test_a_free_form_touchpoint_with_a_picture_is_the_picture_with_its_words():
+    loose = Touchpoint("poster", "utility", template=None,
+                       words={"en": Words("Open day: {{day}}", header="image")})  # fmt: skip
+    m = Touchpoints(None, [loose]).message("poster", "en", {"day": "Sat"}, media="k2")  # type: ignore[arg-type]
+    assert (m.kind, m.media, m.caption, m.touchpoint) == ("image", "k2", "Open day: Sat", "poster")
+
+
+def test_numbered_blanks_make_a_positional_template_with_its_header():
+    points = Touchpoints(None, [SCHEDULE, SPOT])  # type: ignore[arg-type]
+    with pytest.raises(TouchpointError) as no_handle:
+        points.whatsapp_payload("coach_schedule", "en")
+    assert no_handle.value.reason == "media"
+    p = points.whatsapp_payload("coach_schedule", "en", header_handle="4::aW1hZ2U=")
+    assert p["parameter_format"] == "POSITIONAL"
+    assert p["components"][0] == {"type": "HEADER", "format": "IMAGE",
+                                  "example": {"header_handle": ["4::aW1hZ2U="]}}  # fmt: skip
+    assert p["components"][1]["example"] == {"body_text": [["Sam"]]}
+    assert points.whatsapp_payload("spot_open", "en")["parameter_format"] == "NAMED"
+
+
+def test_one_kind_of_blank_numbered_without_gaps_or_the_app_does_not_start():
+    for body in ("Hi {{1}}, see you {{day}}", "Hi {{2}}", "Hi {{1}} and {{3}}"):
+        bad = Touchpoint("bad", "utility", words={"en": Words(body)})
+        with pytest.raises(TouchpointError) as e:
+            Touchpoints(None, [bad])  # type: ignore[arg-type]
+        assert e.value.reason == "blanks"

@@ -7,7 +7,12 @@ spot that opened, an invitation, a payment that came in, a renewal due. At each 
 thing, with a few blanks filled in, and often asks for a decision. A **touchpoint** is that
 moment written once, by the app, for every channel:
 
-- its **words** in each language, with `{{named}}` blanks (and an example for each);
+- its **words** in each language, with `{{named}}` blanks (and an example for each), or
+  `{{1}}`, `{{2}}`, … for a template approved at Meta with numbered parameters (one kind per
+  touchpoint, numbered from 1 without gaps: checked when the app starts, since v0.95.0);
+- a **picture** above the words when its words say `header="image"`: a different one each time,
+  given to `message(..., media=key)` (a meydan.media key). It never goes without one, and a
+  picture never goes with a touchpoint that has no image header (since v0.95.0);
 - its **buttons**: the answers people may tap (`key` the app hears, `title` they see), or a
   **link** that opens a page;
 - its **category** (utility, marketing, authentication) and its **purpose**, in plain words.
@@ -55,7 +60,10 @@ as it went, and transcripts show the touchpoint's words.
 
 ## The template is its copy
 `whatsapp_payload(name, language)` is the request that creates the touchpoint's WhatsApp
-template (named parameters, the examples, quick replies and a link button). `drift(conn)` lists
+template (named or numbered parameters as its words have them, the examples, quick replies and a
+link button). With an image header it needs `header_handle=`: a sample picture uploaded with
+Meta's Resumable Upload API, which meydan does not do. `message()` also takes `recall` and
+`fallback`, as any message (docs/privacy.md). `drift(conn)` lists
 where Meta's copy says something else than the touchpoint (edited at Meta, or a touchpoint
 changed and not resubmitted). Meta's review status is kept as before (meydan.runtime.templates).
 

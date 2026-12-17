@@ -365,6 +365,8 @@ async def test_operations_set_it_from_the_environment(monkeypatch):
     monkeypatch.chdir("/")  # no .env here
     t = Timing.from_env("test", WAITS, timeout_s=3)
     assert (t.patience, t.follow_ups, t.timeout_s) == ("normal", 1, 3)
+    t = Timing.from_env("test", WAITS, follow_ups=0, patience="quick")  # unset: the app's stands
+    assert (t.patience, t.follow_ups) == ("quick", 0)
     monkeypatch.setenv("TIMING", "off")
     assert Timing.from_env("test", WAITS) is None
     monkeypatch.setenv("TIMING", "on")
