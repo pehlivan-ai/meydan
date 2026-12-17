@@ -6,6 +6,22 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.95.0] - 2026-12-17
+A touchpoint with a picture, and one approved with numbered parameters.
+### Added
+- `Words(header="image")`: a picture above the words, a different one each time:
+  `Touchpoints.message(..., media=key)` (a meydan.media key). Missing, or given to a touchpoint
+  without an image header: `TouchpointError("media")`. Without a template it goes as the picture
+  with its words as the caption.
+- Numbered blanks (`{{1}}`, `{{2}}`, …) for templates approved at Meta with positional
+  parameters: `whatsapp_payload` writes `parameter_format: "POSITIONAL"` and `body_text`
+  examples. One kind of blank per touchpoint, numbered from 1 without gaps, checked when
+  `Touchpoints` is built (`TouchpointError("blanks")`).
+- `whatsapp_payload(..., header_handle=)`: the HEADER component of an image header.
+- `Touchpoints.message(..., recall=, fallback=)`, as on any message.
+### Changed
+- A touchpoint's digest includes its header: one that gains or loses a picture is synced again.
+
 ## [0.94.0] - 2026-12-05
 Buttons in the app's own message.
 ### Fixed

@@ -42,7 +42,9 @@ from meydan.channels.base import Choice, Outbound
 from meydan.runtime.tables import RuntimeTables
 
 Category = Literal["utility", "marketing", "authentication"]
-PLACEHOLDER = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")
+# A blank is named ({{name}}) or numbered ({{1}}): a template approved with numbered parameters
+# keeps them. One touchpoint's words use one kind, numbered from 1 without gaps (WhatsApp's rule).
+PLACEHOLDER = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*|[1-9][0-9]*)\s*\}\}")
 
 
 @dataclass(frozen=True)
@@ -63,17 +65,25 @@ class LinkButton:
 
 @dataclass(frozen=True)
 class Words:
-    """What a touchpoint says in one language: the body with {{named}} blanks, its buttons and
-    link, and an example for each blank (channels that review templates ask for them)."""
+    """What a touchpoint says in one language: the body with {{named}} (or {{1}} numbered)
+    blanks, its buttons and link, and an example for each blank (channels that review templates
+    ask for them). `header="image"`: a picture goes above the words, a different one each time
+    (`Touchpoints.message(media=)`)."""
 
     body: str
     buttons: tuple[Button, ...] = ()
     link: LinkButton | None = None
     examples: Mapping[str, str] = field(default_factory=dict)
+    header: Literal["image"] | None = None
 
     @property
     def blanks(self) -> list[str]:
         return list(dict.fromkeys(PLACEHOLDER.findall(self.body)))
+
+    @property
+    def numbered(self) -> bool:
+        """Its blanks are {{1}}, {{2}}, …: WhatsApp's positional parameters."""
+        return bool(self.blanks) and all(b.isdigit() for b in self.blanks)
 
 
 @dataclass(frozen=True)
@@ -92,11 +102,22 @@ class Touchpoint:
 
 
 class TouchpointError(Exception):
-    """Why one can't be made: unknown, language, blanks (some left unfilled), answers."""
+    """Why one can't be made: unknown, language, blanks (some left unfilled, or named and
+    numbered mixed), answers, media (an image header without its picture, or a picture without
+    one)."""
 
     def __init__(self, reason: str, detail: str = ""):
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason, self.detail = reason, detail
+
+
+def _check(name: str, w: Words) -> None:
+    """One kind of blank, numbered ones from 1 without gaps: else TouchpointError("blanks")."""
+    kinds = {b.isdigit() for b in w.blanks}
+    if len(kinds) > 1:
+        raise TouchpointError("blanks", f"{name} mixes named and numbered blanks")
+    if w.numbered and sorted(int(b) for b in w.blanks) != list(range(1, len(w.blanks) + 1)):
+        raise TouchpointError("blanks", f"{name}'s numbered blanks must run 1, 2, … without gaps")
 
 
 def fill(body: str, params: Mapping[str, Any]) -> str:
@@ -109,6 +130,7 @@ def fill(body: str, params: Mapping[str, Any]) -> str:
 
 def _digest(tp: Touchpoint, language: str, w: Words) -> str:
     said = {"category": tp.category, "body": w.body, "template": tp.template_name,
+            "header": w.header,
             "buttons": [[b.key, b.title] for b in w.buttons],
             "link": [w.link.title, w.link.url] if w.link else None}  # fmt: skip
     return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()
@@ -120,6 +142,9 @@ class Touchpoints:
     def __init__(self, tables: RuntimeTables, touchpoints: Iterable[Touchpoint]):
         self.t = tables
         self.all = {tp.name: tp for tp in touchpoints}
+        for tp in self.all.values():  # a mistake in the words is found when the app starts
+            for w in tp.words.values():
+                _check(tp.name, w)
 
     def get(self, name: str) -> Touchpoint:
         try:
@@ -147,12 +172,20 @@ class Touchpoints:
         answers: Mapping[str, str] | None = None,
         suffix: str | None = None,
         ref: str | None = None,
+        media: str | None = None,
+        recall: str | None = None,
+        fallback: Outbound | None = None,
     ) -> Outbound:
         """It, ready to send: as its template when it has one (the sender sends it free-form
         when that reaches the person sooner or costs less, carrying the same words and button
         titles), else free-form. `answers`: each button's key -> what its tap carries back (a
-        meydan expect payload, say); `suffix`: the end of its link's address."""
+        meydan expect payload, say); `suffix`: the end of its link's address; `media`: the
+        picture of a touchpoint with an image header (a meydan.media key), always given then;
+        `recall` and `fallback` as on any message (docs/privacy.md)."""
         tp, w = self.get(name), self.words(name, language)
+        if (w.header == "image") != (media is not None):
+            need = "needs its picture (media=)" if media is None else "has no image header"
+            raise TouchpointError("media", f"{name} {need}")
         text = fill(w.body, params)
         keys = [b.key for b in w.buttons]
         if w.buttons and set(answers or {}) != set(keys):
@@ -164,8 +197,12 @@ class Touchpoints:
             return Outbound(
                 kind="template", text=text, template=tp.template_name, language=language,
                 params=used, buttons=payloads, titles=titles, url_suffix=suffix, ref=ref,
-                touchpoint=name,
+                touchpoint=name, media=media, recall=recall, fallback=fallback,
             )  # fmt: skip
+        if media is not None:  # free-form with its picture: the words become the caption
+            m = Outbound.image_message(media, caption=text, alt=name, ref=ref)
+            return Outbound(**{**m.__dict__, "touchpoint": name, "recall": recall,
+                               "fallback": fallback})  # fmt: skip
         if w.link is not None:
             url = w.link.url.replace("{{suffix}}", suffix or "")
             return Outbound(kind="link", text=text, body=text, url=url, url_label=w.link.title,
@@ -175,7 +212,8 @@ class Touchpoints:
             m = Outbound.choices_message(text, choices, ref=ref)
         else:
             m = Outbound.text_message(text, ref=ref)
-        return Outbound(**{**m.__dict__, "touchpoint": name})
+        return Outbound(**{**m.__dict__, "touchpoint": name, "recall": recall,
+                           "fallback": fallback})  # fmt: skip
 
     # --- one place in the database ----------------------------------------------------------
 
@@ -209,20 +247,33 @@ class Touchpoints:
 
     # --- WhatsApp: its template -------------------------------------------------------------
 
-    def whatsapp_payload(self, name: str, language: str) -> dict[str, Any]:
-        """The request that creates its WhatsApp template (Cloud API message_templates, named
-        parameters, an example for each blank), from the touchpoint: the template is its copy."""
+    def whatsapp_payload(
+        self, name: str, language: str, *, header_handle: str | None = None
+    ) -> dict[str, Any]:
+        """The request that creates its WhatsApp template (Cloud API message_templates, an
+        example for each blank, named or numbered parameters as its words have them), from the
+        touchpoint: the template is its copy. An image header needs `header_handle`: a sample
+        picture uploaded with Meta's Resumable Upload API (meydan does not upload it)."""
         tp, w = self.get(name), self.words(name, language)
         if tp.template_name is None:
             raise TouchpointError("unknown", f"{name} has no template")
         missing = [b for b in w.blanks if b not in w.examples]
         if missing:
             raise TouchpointError("blanks", f"examples for {', '.join(missing)}")
-        components: list[dict[str, Any]] = [{
-            "type": "BODY", "text": w.body,
-            "example": {"body_text_named_params": [
-                {"param_name": b, "example": w.examples[b]} for b in w.blanks]},
-        }]  # fmt: skip
+        if w.header == "image" and not header_handle:
+            raise TouchpointError("media", f"{name}'s image header needs header_handle")
+        components: list[dict[str, Any]] = []
+        if w.header == "image":
+            components.append({"type": "HEADER", "format": "IMAGE",
+                               "example": {"header_handle": [header_handle]}})  # fmt: skip
+        if w.numbered:
+            in_order = sorted(w.blanks, key=int)
+            example: dict[str, Any] = {"body_text": [[w.examples[b] for b in in_order]]}
+        else:
+            example = {"body_text_named_params": [
+                {"param_name": b, "example": w.examples[b]} for b in w.blanks]}  # fmt: skip
+        components.append({"type": "BODY", "text": w.body, **({"example": example} if w.blanks
+                                                              else {})})  # fmt: skip
         buttons: list[dict[str, Any]] = [{"type": "QUICK_REPLY", "text": b.title}
                                          for b in w.buttons]  # fmt: skip
         if w.link is not None:
@@ -232,7 +283,8 @@ class Touchpoints:
         if buttons:
             components.append({"type": "BUTTONS", "buttons": buttons})
         return {"name": tp.template_name, "language": language, "category": tp.category.upper(),
-                "parameter_format": "NAMED", "components": components}  # fmt: skip
+                "parameter_format": "POSITIONAL" if w.numbered else "NAMED",
+                "components": components}  # fmt: skip
 
     def drift(self, conn: Connection, channel: str = "whatsapp") -> list[dict[str, Any]]:
         """Where the channel's copy of a touchpoint's template says something else than the
