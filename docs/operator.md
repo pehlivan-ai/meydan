@@ -42,3 +42,7 @@ in it (`staff_actor`: scheme `staff`, their id there), so every reader sees who 
 
 Live: every change here (a takeover, a handback, a read mark, a message, its ticks) is a
 `conversation.*` event; see [conversations](conversations.md).
+
+While a conversation is taken over, the agent stays quiet: let the person who took it hear every
+message on their phone (`notify.when_taken_over`, [notify.md](notify.md); a recommended
+practice since v0.97.0).

@@ -57,6 +57,31 @@ runtime = Runtime(engine, tables, channel, agent, on_receive=[new_person])
 `to=` names subscribers; without it every subscribed device gets it. `tag` folds notifications
 about the same thing into one on the device.
 
+## Two moments every team wants (since v0.97.0)
+
+Ready observers for the runtime's `on_receive`, in the message's transaction:
+
+```python
+observers = [
+    # someone the app did not know wrote: every subscribed device
+    notify.when_new(t, kind="new_person", url=lambda r: f"/inbox/{r.conversation_id}"),
+    # someone on the team took the conversation over: the agent stays quiet, so a person must
+    # hear every message; it rings whoever took it over (everyone=True: every device)
+    notify.when_taken_over(t, kind="taken_message", url=lambda r: f"/inbox/{r.conversation_id}"),
+]
+Runtime(..., on_receive=observers)
+```
+
+**A recommended practice:** an app that lets its team take conversations over
+([operator.md](operator.md)) adds `when_taken_over`. While a conversation is held, nobody
+answers it but the person who took it; without a notification at every message, the person
+writing waits for someone who is not looking. A hold that has ended rings nobody.
+
+The words are the app's: `title` and `body` take the message (by default who wrote it and what
+they wrote, as a transcript reads it: `[image] caption`), `url` takes where it landed (default:
+none). A hold's `taken_by` is the subscriber whose devices ring: the same principal text as a
+device's subscriber (an actor id, or whom a service acts for).
+
 ## Sending
 
 ```python

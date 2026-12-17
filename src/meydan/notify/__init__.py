@@ -309,7 +309,77 @@ class Pusher:
             await asyncio.sleep(every)
 
 
+# --- When something happens: two moments every team wants on its phones ----------------------
+#
+# Observers for the runtime's `on_receive`: they run in the transaction that records the message,
+# so a notification goes if and only if the message is kept. The words are the app's: `title` and
+# `body` are given the message (defaults: who wrote it, and what they wrote as a transcript reads
+# it); `url` the conversation (default: none).
+
+Words = Callable[[Any], str]
+Where = Callable[[Any], str | None]
+
+
+def _who(m: Any) -> str:
+    return (m.sender_name or "").strip() or m.sender.value
+
+
+def _said(m: Any) -> str:
+    from meydan.channels.base import describe
+
+    return describe(m.kind, m.text or "")
+
+
+def when_new(
+    t: RuntimeTables,
+    *,
+    kind: str,
+    title: Words = _who,
+    body: Words = _said,
+    url: Where | None = None,
+) -> Callable[..., None]:
+    """Someone the app did not know wrote (`Routed.new_actor`): every subscribed device."""
+
+    def observe(conn: Connection, m: Any, routed: Any) -> None:
+        if routed.new_actor:
+            enqueue(conn, t, kind=kind, title=title(m), body=body(m),
+                    url=url(routed) if url else None, tag=str(routed.conversation_id))  # fmt: skip
+
+    return observe
+
+
+def when_taken_over(
+    t: RuntimeTables,
+    *,
+    kind: str,
+    title: Words = _who,
+    body: Words = _said,
+    url: Where | None = None,
+    everyone: bool = False,
+) -> Callable[..., None]:
+    """A message in a conversation someone on the team has taken over (meydan.operator): the
+    agent does not answer it, so a person must hear it, at every message. It goes to whoever
+    took it over (their devices: a hold's `taken_by` is a subscriber's principal), or with
+    `everyone` to every subscribed device. A hold that has ended rings nobody."""
+    h = t.operator_holds
+
+    def observe(conn: Connection, m: Any, routed: Any) -> None:
+        hold = conn.execute(
+            select(h.c.taken_by).where(
+                h.c.conversation_id == routed.conversation_id,
+                (h.c.until.is_(None)) | (h.c.until > func.now()),
+            )
+        ).first()  # fmt: skip
+        if hold is None:
+            return
+        enqueue(conn, t, kind=kind, title=title(m), body=body(m),
+                url=url(routed) if url else None, tag=f"taken:{routed.conversation_id}",
+                to=None if everyone else [hold.taken_by])  # fmt: skip
+
+    return observe
+
+
 __all__ = [
     "ATTEMPTS", "Example", "Keys", "Kind", "Outcome", "Pusher", "enqueue", "payload", "subscribe",
-    "subscribers", "test", "unsubscribe",
+    "subscribers", "test", "unsubscribe", "when_new", "when_taken_over",
 ]  # fmt: skip
