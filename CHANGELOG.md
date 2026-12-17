@@ -6,6 +6,16 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.97.0] - 2026-12-17
+Two moments every team wants on its phones.
+### Added
+- `notify.when_new(t, kind=, title=, body=, url=)`: an `on_receive` observer for someone the app
+  did not know (every subscribed device).
+- `notify.when_taken_over(t, kind=, title=, body=, url=, everyone=False)`: every message in a
+  conversation someone on the team has taken over rings whoever took it (a hold's `taken_by`
+  is the subscriber), or every device; a hold that has ended rings nobody. A recommended
+  practice for any app with takeover: docs/notify.md, docs/operator.md.
+
 ## [0.96.0] - 2026-12-17
 What the agent knows, kept as data people edit.
 ### Added

@@ -227,3 +227,37 @@ async def test_http_kinds_test_sends_the_example_only_to_my_devices_and_others_s
     ok = {"kind": "new_person", "title": "Ben", "body": "hello", "url": "/inbox/1"}
     assert client.post("/notify/notifications", json=ok, headers=books).json() == {"devices": 2}
     assert client.post("/notify/notifications", json=ok, headers=as_ada).status_code == 403
+
+
+async def test_while_the_team_holds_a_conversation_every_message_rings_whoever_took_it(db):
+    from meydan import operator
+
+    t = db[1]
+    inbox = lambda r: f"/inbox/{r.conversation_id}"  # noqa: E731
+    observers = [
+        notify.when_new(t, kind="new_person"),
+        notify.when_taken_over(t, kind="taken_message", url=inbox),
+    ]
+    rt = make(db, on_receive=observers)
+    with rt.engine.begin() as c:
+        notify.subscribe(c, rt.t, "crm:user/1", endpoint=device(1), **DEVICE)
+        notify.subscribe(c, rt.t, "crm:user/2", endpoint=device(2), **DEVICE)
+    receive(rt, [msg("a1", "hello", T0, sender=ANNA)])  # new: every device
+    with rt.engine.connect() as c:
+        conv = c.scalar(select(rt.t.conversations.c.id))
+    with rt.engine.begin() as c:
+        operator.takeover(c, rt.t, conv, "crm:user/2")
+    receive(rt, [msg("a2", "are you there?", T0 + timedelta(seconds=5), sender=ANNA)])
+    receive(rt, [msg("a3", "hello??", T0 + timedelta(seconds=9), sender=ANNA)])
+    with rt.engine.begin() as c:
+        operator.handback(c, rt.t, conv)
+    receive(rt, [msg("a4", "thanks", T0 + timedelta(seconds=20), sender=ANNA)])  # back to the agent
+
+    push = Push()
+    pusher = notify.Pusher(rt.engine, rt.t, keys=notify.Keys.generate(), subject=SUBJECT, send=push)
+    assert pusher.drain() == 4
+    rang = sorted((endpoint, n["notification"]["body"]) for endpoint, n in push.got)
+    assert rang == [(device(1), "hello"), (device(2), "are you there?"), (device(2), "hello"),
+                    (device(2), "hello??")]  # fmt: skip
+    taken = [n["notification"] for _, n in push.got if n["notification"]["body"] == "hello??"][0]
+    assert taken["navigate"] == f"/inbox/{conv}" and taken["title"]  # who wrote
