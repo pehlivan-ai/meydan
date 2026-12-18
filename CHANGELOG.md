@@ -6,6 +6,17 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.99.0] - 2026-12-18
+The ads learn who came for more than a conversation.
+### Added
+- `meydan.marketing` (experimental, extra `runtime`): `Clicks` keeps the ad click a WhatsApp
+  message carried (`referral`, `ctwa_clid`) with the person, from `message.ingested`; `Signals`
+  sends each conversion the app maps (`send={"app.trial_booked": "LeadSubmitted"}`) to Meta's
+  Conversions API for business messaging (`MetaConversions`), once, with the click and nothing
+  else about the person. It waits while the dataset, token or account is missing, lets go of
+  one too old for Meta (seven days), and keeps what became of each. New tables:
+  `marketing_clicks`, `marketing_signals` (`define_tables`). docs/marketing.md.
+
 ## [0.98.0] - 2026-12-18
 An objective, situational outcome can be interpreted and projected differently by different
 actors.
