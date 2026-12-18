@@ -157,6 +157,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.forms` | An app's questions written once and asked on any surface (an agent, a page, the chat as buttons on an expectation), each answer checked in code. meydan asks, checks and tells (`form.answered`, `form.completed`); the app keeps the answers where it wants and decides what a complete form means. | [forms](docs/forms.md) | experimental |
 | `meydan.booking` | An optional primitive for apps that book time: holds, confirmations, no overlaps, a waiting list. | [booking](docs/booking.md) | available |
 | `meydan.pay` | Experimental: take a payment for something the app sells, through the seller's own provider (checkouts first; dues, notices and the pay page next). | [pay](docs/pay.md) | experimental |
+| `meydan.outcomes` | Experimental: what something came to, for someone. One fact becomes the outcomes of each owner (the business's conversions, a person's own outcomes), kept once and announced on the bus; a conversion is never a person's. | [outcomes](docs/outcomes.md) | experimental (`runtime`) |
 | `meydan.bridge` | Events from outside systems (a stakeholder's software, a payment provider): signed with Standard Webhooks (shared secret or public key), stored once, handled by your code in a worker with retries. Connections and their credentials (ours or theirs, rotating; a token for calling them, a secret they sign with) in the database. An event can complete an expectation (a reference in a link). `python -m meydan.bridge send` plays the other side. | [bridges](docs/bridges.md) | available (`runtime`, `bridge`, routes `api`) |
 | `meydan.vault` | Secrets sealed at rest (AES-256-GCM), keys that rotate. | `meydan.vault` docstring | available (`bridge`) |
 | `meydan.eval` | Scenarios for an agent, on Pydantic Evals. | `meydan.eval` docstring | available |
@@ -288,6 +289,7 @@ Each recipe is a few lines in your app. The docs have the code.
 | build a console or dashboard of conversations that updates as things happen | `meydan.conversations` | [conversations](docs/conversations.md) |
 | notify the team's phones | `meydan.notify` | [notify](docs/notify.md) |
 | act on something that happened, in its own time (and another process) | `meydan.bus` | [bus](docs/bus.md) |
+| keep what each side reached from one fact: the business's conversion and the person's own outcome | `meydan.outcomes` | [outcomes](docs/outcomes.md) |
 | show a change as it happens (an order ready, a queue moving, a price), on a page or a screen | `meydan.live` | [live](docs/live.md) |
 | run an admin service next to your app | `meydan.auth`, `meydan.observe` | [getting-started](docs/getting-started.md#an-admin-service-next-to-your-app) |
 

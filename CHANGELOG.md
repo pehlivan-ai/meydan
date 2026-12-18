@@ -6,6 +6,21 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.98.0] - 2026-12-18
+An objective, situational outcome can be interpreted and projected differently by different
+actors.
+### Added
+- `meydan.outcomes` (experimental, extra `runtime`): what something came to, for someone. The
+  same thing can be a different outcome for each one it touches; every outcome says whom it is
+  for: one of meydan's actors or the app's own kind (`Owner("app.student", id)`), and may say
+  whom it is `about=` when that is someone else (the business's conversion is about the person
+  who booked). `Conversion` is the business's outcome, the only kind marketing may use, and never
+  a person's (refused for a `person` actor). `@outcomes.on("app.enrolled")` turns a fact of the
+  bus into the outcomes of every owner, together in one transaction; `outcomes.record(conn, ...,
+  source=)` keeps them where they happened. One per (source, name, owner); each new one is the
+  fact `outcome.reached`. Read with `of`, `get` and `from_source`. The table is personal data.
+  New table: `outcomes` (`define_tables`), created by the app's migrations. docs/outcomes.md.
+
 ## [0.97.1] - 2026-12-17
 An answer that arrives while its question is being sent.
 ### Fixed
