@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from conftest import FakeChannel, msg, receive
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from meydan.channels.base import Outbound
 from meydan.observe import acted
@@ -113,6 +113,17 @@ def wipe(rt) -> None:
     with rt.engine.begin() as c:
         for table in reversed(rt.t.inbox.metadata.sorted_tables):
             c.execute(table.delete())
+
+
+def time_passes(rt, seconds: float) -> None:
+    """Time passes, as far as the system can tell: what came arrived that much earlier, and what
+    waits on the bus is due. Time moves only when a test says so, never with the machine's speed
+    (pytest's own "flaky tests": a test relying on uncontrolled state, here the wall clock)."""
+    i, d = rt.t.inbox, rt.t.event_deliveries
+    with rt.engine.begin() as c:
+        c.execute(update(i).values(received_at=i.c.received_at - timedelta(seconds=seconds)))
+        c.execute(update(d).where(d.c.status == "pending")
+                  .values(next_at=func.clock_timestamp() - timedelta(seconds=1)))  # fmt: skip
 
 
 def due_now(rt) -> None:
@@ -416,13 +427,15 @@ async def test_a_burst_is_decided_once_for_its_newest_message_after_it_settles(d
     """ "selam doktorlar için" "ne" "var" in a second: no decision while it may go on; then one,
     for the newest, which sees all three; the older ones join it (no model call each)."""
     asked: list[Moment] = []
-    rt = setup(db, by_last_line(asked), settle_s=0.4)
+    # Far longer than any step takes: it settles when the test says time passed, not when a slow
+    # runner happens to take 0.4 s (it did, on CI, 2026-12-17 and 2026-12-18).
+    rt = setup(db, by_last_line(asked), settle_s=60)
     t0 = datetime.now(ZoneInfo("UTC"))
     receive(rt, [msg("b1", "selam doktorlar için", t0), msg("b2", "ne", t0),
                  msg("b3", "var?", t0)])  # fmt: skip
     await step(rt)
     assert asked == [] and sent(rt) == []  # not settled yet
-    await asyncio.sleep(0.5)
+    time_passes(rt, 61)
     await step(rt)
     theirs = [m for m in asked if m.lines[-1].who == "person"]  # (after it: our reply's)
     assert len(theirs) == 1 and [x.text for x in theirs[0].lines][-3:] == [
