@@ -59,7 +59,7 @@ through the routes that check and audit it.
 | `conversation.status` | `message` (`out:<id>`), `status`: pending, held, sent, delivered, read, failed, dead, cancelled, superseded | change that line's tick in place: nothing to read |
 | `conversation.turn` | `turn`, `status`: replied, failed, gave_up, superseded | stop showing "thinking" |
 | `conversation.thinking` | `turn` | show "thinking" (no version: a turn's end always comes as `turn`) |
-| `conversation.takeover` | `taken_by`, `until` | show who has it; the compose box reads `desk` again |
+| `conversation.takeover` | `taken_by`, `until`, `handoff` (the agent handed it off: which one) | show who has it; the compose box reads `desk` again |
 | `conversation.handback` | | the agent has it again |
 | `conversation.read` | `reader` | that reader's unread count is 0 |
 | `presence.conversation.join` / `update` / `leave` | `who`, `name` (the server's), `connection`, `state: {doing}` (viewing, writing), `since` | who on the team is here and what they do ([presence](live.md#presence-who-is-here)); only the team hears it |

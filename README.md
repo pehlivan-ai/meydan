@@ -146,6 +146,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.access` | Roles in your OpenFGA model, assignments as rows in your database. | [access](docs/access.md) | available (`access`) |
 | `meydan.visibility` | What a signed-in person sees, applied inside the read models. | [visibility](docs/visibility.md) | available |
 | `meydan.operator` | A person on the team takes over a conversation, writes as themselves, and gives it back. | [operator](docs/operator.md) | available (`api`) |
+| `meydan.handoff` | The agent hands a conversation to a person, for a time or until given back. | [handoff](docs/handoff.md) | experimental (`runtime`) |
 | `meydan.conversations` | Everything a console needs to show a team its conversations and act in them, as it happens: the parts in one table (list, thread, unread, the compose box's desk, takeover, writing as yourself), every change as a `conversation.*` event with the conversation's version (a message, its ticks, a turn, "thinking", a takeover, a read mark), a stream filtered for each reader, and presence (who is looking or writing). meydan gives the data and the events; the app gives the screen. | [conversations](docs/conversations.md) | experimental (`api`) |
 | `meydan.notify` | Web Push notifications to the team's own devices. | [notify](docs/notify.md) | available (`notify`) |
 | `meydan.bus` | The bus: domain events and their subscribers (transactional outbox, durable pub/sub): an event written once where it happened; each subscriber gets its own copy, retried with backoff, dead with the reason, never held up by another. The runtime's "message ingested" and "seen" run on it. (`meydan.events` until 0.56.) | [bus](docs/bus.md) | available (`runtime`) |
@@ -287,6 +288,7 @@ Each recipe is a few lines in your app. The docs have the code.
 | send a map pin, a photo, a contact card, a link button or choices after the bubbles | `meydan.reply` attachments | [reply](docs/reply.md#attachments-what-goes-after-the-bubbles) |
 | send a file that you keep in your own storage | `meydan.media` | [media](docs/media.md) |
 | let a person on the team take over a conversation | `meydan.operator` | [operator](docs/operator.md) |
+| let the agent leave a conversation to a person, with a time limit if you want one | `meydan.handoff` | [handoff](docs/handoff.md) |
 | build a console or dashboard of conversations that updates as things happen | `meydan.conversations` | [conversations](docs/conversations.md) |
 | notify the team's phones | `meydan.notify` | [notify](docs/notify.md) |
 | act on something that happened, in its own time (and another process) | `meydan.bus` | [bus](docs/bus.md) |
@@ -428,7 +430,6 @@ and ran in a three-day simulation.
 
 - reminders and other scheduled messages
 - the outcome ledger
-- a handoff that the agent starts
 - calendar adapters
 - group planning
 - many instances on shared infrastructure
@@ -444,7 +445,7 @@ into meydan when real instances need it. The order can change.
 | 2 | **Data classes and environments**: every table classed, an environment type that switches real effects off, the gate at the model's door. Security first: what privacy, retention and simulation stand on. | tables, vault, privacy |
 | 3 | **Simulation**: `sandbox`, then `population` (a kept, growing synthetic population; segments later as a part of their own); `gated` stays experimental. *Next:* **live public data** for development and simulation: what the agent tells anyone (schedule, events, places left) pulled from the live database through the role that may read only it, and kept minutes-fresh on the developer's machine; personal data never leaves; synthetic people served as real ones are ([simulation](docs/simulation.md#live-public-data-proposed)). | data classes, clock, eval, observe |
 | 4 | **Outcome ledger**: which conversation led to which booking, and who confirmed it. | booking, conversations |
-| 5 | **Handoff**: the agent gives a conversation to a person. *Landed:* takeover and handback by the team (`meydan.operator`), the second channel (Telegram). Calendar adapters. | operator, runtime |
+| 5 | *Landed:* handoff, the agent gives a conversation to a person (`meydan.handoff`); takeover and handback by the team (`meydan.operator`); the second channel (Telegram). Calendar adapters. | operator, runtime |
 | 6 | **Relations** between actors (acts for, member of), and addresses linked on proof. | identity claims |
 | 7 | **Planner**: plan state machine, group consensus, matching, backfill, reliability. | 1, 4–6 |
 | 8 | **Agreed ground**: per person and per topic, what the agent may do alone. | proactive messages, planner |

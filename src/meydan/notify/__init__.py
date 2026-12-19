@@ -31,6 +31,8 @@ from typing import Any
 from sqlalchemy import Connection, Engine, delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from meydan.bus import DomainEvent, Subscriber
+from meydan.runtime.handoff import AGENT, HANDED_OFF
 from meydan.runtime.tables import RuntimeTables
 
 log = logging.getLogger(__name__)
@@ -360,7 +362,8 @@ def when_taken_over(
     """A message in a conversation someone on the team has taken over (meydan.operator): the
     agent does not answer it, so a person must hear it, at every message. It goes to whoever
     took it over (their devices: a hold's `taken_by` is a subscriber's principal), or with
-    `everyone` to every subscribed device. A hold that has ended rings nobody."""
+    `everyone` to every subscribed device. Handed off by the agent (meydan.handoff) and not taken
+    by anyone yet, it rings every device. A hold that has ended rings nobody."""
     h = t.operator_holds
 
     def observe(conn: Connection, m: Any, routed: Any) -> None:
@@ -374,12 +377,40 @@ def when_taken_over(
             return
         enqueue(conn, t, kind=kind, title=title(m), body=body(m),
                 url=url(routed) if url else None, tag=f"taken:{routed.conversation_id}",
-                to=None if everyone else [hold.taken_by])  # fmt: skip
+                to=None if everyone or hold.taken_by == AGENT else [hold.taken_by])  # fmt: skip
 
     return observe
 
 
+def when_handed_off(
+    engine: Engine,
+    t: RuntimeTables,
+    *,
+    kind: str,
+    title: Words = lambda h: h.data["name"],
+    body: Words = lambda h: h.data["note"],
+    url: Where | None = None,
+    to: Iterable[str] | None = None,
+) -> Subscriber:
+    """The agent handed a conversation to a person (meydan.handoff): a person must hear it. A
+    subscriber for `Runtime(subscribers=[...])`, since a handoff may come from anywhere. The words
+    read the fact: `h.data["name"]` (the app's name for the handoff), `h.data["note"]`,
+    `h.data["until"]` and `h.subject_id` (the conversation). `to`: whose devices (None: all)."""
+    whom = list(to) if to is not None else None
+
+    def ring(h: DomainEvent) -> None:
+        with engine.begin() as conn:
+            enqueue(conn, t, kind=kind, title=title(h), body=body(h), url=url(h) if url else None,
+                    tag=f"handoff:{h.subject_id}", to=whom)  # fmt: skip
+
+    async def handle(h: DomainEvent) -> None:
+        await asyncio.to_thread(ring, h)
+
+    return Subscriber(f"notify.handoff.{kind}", (HANDED_OFF,), handle)
+
+
 __all__ = [
     "ATTEMPTS", "Example", "Keys", "Kind", "Outcome", "Pusher", "enqueue", "payload", "subscribe",
-    "subscribers", "test", "unsubscribe", "when_new", "when_taken_over",
+    "subscribers", "test", "unsubscribe", "when_handed_off", "when_new",
+    "when_taken_over",
 ]  # fmt: skip

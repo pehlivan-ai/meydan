@@ -14,6 +14,7 @@ from meydan.runtime.presence import Presence
 if TYPE_CHECKING:
     from meydan.runtime import identity
     from meydan.runtime.core import Runtime
+    from meydan.runtime.handoff import HandedOff
 
 
 def _clock():
@@ -67,6 +68,9 @@ class Turn:
     # What the agent's last reply carried that could not go (an attachment that resolved to
     # nothing or failed): told to it, so it never says those went.
     left_out: Sequence[str] = ()
+    # The agent handed the conversation to a person (meydan.handoff), the time is up or it was
+    # given back, and nobody wrote: it is the agent's again.
+    handed_off: "HandedOff | None" = None
 
     @property
     def text(self) -> str:

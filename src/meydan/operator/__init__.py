@@ -6,7 +6,8 @@ The vocabulary, by who starts it:
   does not answer it (the runtime's worker checks, `is_taken_over`), and every message is still
   received and recorded. A takeover has an end (`until`) or lasts until handed back.
 - **handback** (a person starts it): they give it back to the agent.
-- **handoff** (the machine starts it): the agent hands a conversation to a person. Not built yet.
+- **handoff** (the machine starts it): the agent hands a conversation to a person
+  (`meydan.handoff`). The hold is then held by `AGENT`, and whoever writes or takes it over has it.
 
 And next to it:
 
@@ -33,6 +34,8 @@ from sqlalchemy.dialects.postgresql import insert
 from meydan import conversations
 from meydan.channels.base import Address, Outbound
 from meydan.runtime import identity
+from meydan.runtime.follow_up import drop as drop_follow_up
+from meydan.runtime.handoff import AGENT, WHY
 from meydan.runtime.reach import wrote_at
 from meydan.runtime.tables import RuntimeTables
 
@@ -117,6 +120,10 @@ class Takeover:
     taken_by: str
     until: datetime | None  # None: until handed back
     at: datetime
+    # The agent handed it off (meydan.handoff) and no person wrote yet: which handoff, and what
+    # the person should know. None: a person took it on their own.
+    handoff: str | None = None
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -140,6 +147,8 @@ class Desk:
     taken_by_name: str | None  # their name, when they are an actor here
     until: datetime | None  # the takeover ends then; None: until handed back
     staff: dict[uuid.UUID, str | None]  # who wrote this conversation's staff messages: names
+    handoff: str | None = None  # the agent handed it off: which of the app's handoffs
+    handoff_note: str | None = None  # and what the person should know
 
 
 def window(conn: Connection, runtime, conversation_id: uuid.UUID) -> Window | None:
@@ -193,6 +202,8 @@ def desk(conn: Connection, runtime, conversation_id: uuid.UUID, may_write: bool)
         taken_by_name=names.get(holder) if holder else None,
         until=hold.until if hold else None,
         staff={k: names.get(k) for k in staff},
+        handoff=hold.handoff if hold else None,
+        handoff_note=hold.note if hold else None,
     )
 
 
@@ -279,7 +290,8 @@ def takeover(
 ) -> Takeover:
     """Take a conversation over: the agent stops answering it, for `for_` or until `handback`.
 
-    Someone else's takeover is not overwritten unless `replace` (AlreadyTakenError). With
+    Someone else's takeover is not overwritten unless `replace` (AlreadyTakenError); one the agent
+    handed off is anyone's to take, and stays marked until a person writes. With
     `extend_only` (what writing does) an existing takeover is never shortened: one until handed
     back stays so. The agent's replies queued and not yet sent are cancelled: once a person has
     it, nothing the agent drafted before goes out."""
@@ -290,7 +302,7 @@ def takeover(
     now = conn.scalar(select(func.now()))
     until = now + for_ if for_ is not None else None
     held = takeover_of(conn, t, conversation_id)
-    if held is not None and held.taken_by != taken_by[:200] and not replace:
+    if held is not None and held.taken_by not in (taken_by[:200], AGENT) and not replace:
         raise AlreadyTakenError(held)
     if (
         extend_only
@@ -303,12 +315,14 @@ def takeover(
         "taken_by": taken_by[:200],
         "until": until,
         "at": now,
+        "handoff": held.handoff if held else None,
+        "handoff_note": held.note if held else None,
     }
     stmt = insert(h).values(values)
     conn.execute(
         stmt.on_conflict_do_update(
             index_elements=[h.c.conversation_id],
-            set_={"taken_by": stmt.excluded.taken_by, "until": stmt.excluded.until, "at": now},
+            set_={k: v for k, v in values.items() if k != "conversation_id"},
         )
     )
     cancelled = conn.execute(
@@ -322,13 +336,20 @@ def takeover(
     conversations.statuses(conn, t, cancelled)
     conversations.changed(conn, t, conversation_id, conversations.TAKEOVER,
                           {"taken_by": taken_by[:200], "until": until})  # fmt: skip
-    return Takeover(taken_by[:200], until, now)
+    return Takeover(taken_by[:200], until, now, values["handoff"], values["handoff_note"])
 
 
 def handback(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> bool:
-    """Hand it back to the agent. False: it wasn't taken over."""
+    """Hand it back to the agent. False: it wasn't taken over. The hold ends and stays written
+    until the next one: a handoff given back is not asked for again (meydan.handoff)."""
     h = t.operator_holds
-    if not conn.execute(h.delete().where(h.c.conversation_id == conversation_id)).rowcount:
+    now = conn.scalar(select(func.now()))
+    ended = conn.execute(
+        update(h)
+        .where(h.c.conversation_id == conversation_id, (h.c.until.is_(None)) | (h.c.until > now))
+        .values(until=now)
+    )
+    if not ended.rowcount:
         return False
     conversations.changed(conn, t, conversation_id, conversations.HANDBACK)
     return True
@@ -352,7 +373,10 @@ def takeovers(
             (h.c.until.is_(None)) | (h.c.until > func.now()),
         )
     )
-    return {r.conversation_id: Takeover(r.taken_by, r.until, r.at) for r in rows}
+    return {
+        r.conversation_id: Takeover(r.taken_by, r.until, r.at, r.handoff, r.handoff_note)
+        for r in rows
+    }
 
 
 def is_taken_over(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> bool:
@@ -445,4 +469,14 @@ def send(
             replace=True,
             extend_only=True,
         )
+    # A person answered: the handoff is done, and the agent does not look again for it.
+    h, cv = t.operator_holds, t.conversations
+    conn.execute(
+        update(h)
+        .where(h.c.conversation_id == conversation_id, h.c.handoff.is_not(None))
+        .values(handoff=None, handoff_note=None)
+    )
+    waits = select(cv.c.follow_up_why).where(cv.c.id == conversation_id)
+    if (conn.scalar(waits) or "").startswith(WHY):
+        drop_follow_up(conn, t, conversation_id)
     return turn

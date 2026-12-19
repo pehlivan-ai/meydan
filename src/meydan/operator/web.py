@@ -56,6 +56,8 @@ class OperatorRow(ConversationRow):
     taken_by: str | None = None
     taken_until: datetime | None = None
     taken_over: bool = False
+    handoff: str | None = None  # the agent handed it off (meydan.handoff): which one
+    handoff_note: str | None = None
     labels: dict[str, Any] = {}
 
 
@@ -135,6 +137,8 @@ def routes(
                     taken_over=h is not None,
                     taken_by=h.taken_by if h else None,
                     taken_until=h.until if h else None,
+                    handoff=h.handoff if h else None,
+                    handoff_note=h.note if h else None,
                     labels=said.get(r.actor_id, {}) if r.actor_id else {},
                 )
             )

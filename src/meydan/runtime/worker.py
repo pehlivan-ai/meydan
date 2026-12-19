@@ -25,6 +25,7 @@ from meydan.observe.record import write_turn
 from meydan.runtime.failures import Failure, classify
 from meydan.runtime.follow_up import drop as drop_follow_up
 from meydan.runtime.follow_up import follow_up
+from meydan.runtime.handoff import WHY, came_back, place
 from meydan.runtime.reach import wrote_at
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import Turn, _clock, _Part
@@ -188,8 +189,12 @@ class Worker(_Part):
                 turn = replace(turn, done=done, unsent=unsent)
             if left_out := await asyncio.to_thread(self._left_out, conn, key):
                 turn = replace(turn, left_out=left_out)
+            since = min(r["received_at"] for r in rows)
+            if back := await asyncio.to_thread(came_back, conn, self.t, key, since):
+                turn = replace(turn, handed_off=back)
             started_at = await asyncio.to_thread(conn.scalar, select(_clock()))
             ctx = TurnContext(uuid.uuid4(), key, turn.actor_id)
+            ctx.came_back = back.name if back else None
             await asyncio.to_thread(conversations.thinking, self.engine, key, ctx.turn_id)
             refresh = None
             if self.presence.typing:
@@ -216,8 +221,19 @@ class Worker(_Part):
                 if _taken_over(conn, self.t, key):
                     trans.rollback()
                     return False
+                # Handed to a person, silently: their messages wait for that person (or for the
+                # time to end). The reply is kept for the agent's next turn.
+                if ctx.handoff is not None and ctx.handoff[0].silent:
+                    if not place(conn, self.t, key, *ctx.handoff):
+                        trans.rollback()  # a person is taking it right now
+                        return False
+                    conversations.statuses(conn, self.t, superseded)
+                    trans.commit()
+                    self._record_superseded(turn, ids, ctx, started_at, replies, "handed off")
+                    return False
                 # The person wrote again while the agent was thinking: the next turn answers all.
-                if self._superseded(conn, key, ids, rows, ctx):
+                # Not after a handoff: the reply tells them, and the team has the rest.
+                if ctx.handoff is None and self._superseded(conn, key, ids, rows, ctx):
                     trans.rollback()
                     self._record_superseded(turn, ids, ctx, started_at, replies)
                     return False
@@ -234,6 +250,9 @@ class Worker(_Part):
                     author="agent",  # the turn's own reply
                 )
                 self._mark_processed(conn, ids)
+                if ctx.handoff is not None and not place(conn, self.t, key, *ctx.handoff):
+                    trans.rollback()  # a person is taking it right now
+                    return False
                 write_turn(
                     conn,
                     self.t,
@@ -333,8 +352,13 @@ class Worker(_Part):
                 trans.commit()
                 return 0
             turn = replace(_turn_from_rows(key, [last]), messages=(), why=why)
+            back = None
+            if why and why.startswith(WHY):  # the time of a handoff is up
+                back = await asyncio.to_thread(came_back, conn, self.t, key, None)
+                turn = replace(turn, handed_off=back)
             started_at = await asyncio.to_thread(conn.scalar, select(_clock()))
             ctx = TurnContext(uuid.uuid4(), key, turn.actor_id)
+            ctx.came_back = back.name if back else None
             await asyncio.to_thread(conversations.thinking, self.engine, key, ctx.turn_id)
             if self.presence.typing:
                 await self._typing(turn.to, last["message_id"], key)
@@ -357,7 +381,8 @@ class Worker(_Part):
                     trans.rollback()  # they wrote meanwhile: their message decides what's next
                     self._record_superseded(turn, [], ctx, started_at, replies)
                     return False
-                if replies:
+                silent = ctx.handoff is not None and ctx.handoff[0].silent
+                if replies and not silent:
                     self.enqueue(
                         conn, channel=turn.channel, conversation_id=key, from_number=turn.to,
                         to=turn.sender.value, recipient_identity_id=turn.sender_identity_id,
@@ -367,6 +392,9 @@ class Worker(_Part):
                     follow_up(conn, self.t, key, *ctx.look_again)
                 else:
                     drop_follow_up(conn, self.t, key)
+                if ctx.handoff is not None and not place(conn, self.t, key, *ctx.handoff):
+                    trans.rollback()  # a person is taking it right now
+                    return False
                 if not replies and ctx.quiet is not None:  # what a console shows: why nothing
                     nxt = ctx.look_again[0].isoformat() if ctx.look_again else None
                     emit(
@@ -376,9 +404,9 @@ class Worker(_Part):
                     )  # fmt: skip
                 write_turn(
                     conn, self.t, ctx, channel=turn.channel, started_at=started_at,
-                    status="replied", messages_in=0, messages_out=len(replies),
+                    status="replied", messages_in=0, messages_out=0 if silent else len(replies),
                 )  # fmt: skip
-                self._replied(conn, turn, ctx, len(replies), follow_up=True)
+                self._replied(conn, turn, ctx, 0 if silent else len(replies), follow_up=True)
                 trans.commit()
                 return True
 
@@ -452,6 +480,7 @@ class Worker(_Part):
         ctx: TurnContext,
         started_at: datetime,
         replies: Sequence[Outbound],
+        why: str = "superseded",
     ) -> None:
         """Its model calls still cost money: recorded, with what it did, and its reply kept as
         not sent (outbox `superseded`) for the next turn to be told."""
@@ -481,7 +510,7 @@ class Worker(_Part):
                 status="superseded",
                 messages_in=len(ids),
                 messages_out=0,
-                error=f"superseded: {dropped} messages not sent",
+                error=f"{why}: {dropped} messages not sent",
             )
 
     async def _read_then_wait(

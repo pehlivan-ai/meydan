@@ -52,7 +52,7 @@ from meydan.runtime.types import (
     Turn,
     _clock,
 )
-from meydan.runtime.worker import Worker, taken_over_now
+from meydan.runtime.worker import Worker
 
 __all__ = [
     "Channel", "FailureReply", "Handler", "Intercepted", "Interceptor", "Observer", "Replied",
@@ -209,18 +209,21 @@ class Runtime:
         """Is work that is due being done? Read from the tables, so it says the truth even when
         the loops that should do the work are stuck. A turn put off on purpose is not waiting
         (`retry_at` ahead); a message is waiting once its turn is due and nobody took it."""
-        i, o = self.t.inbox, self.t.outbox
+        i, o, h = self.t.inbox, self.t.outbox, self.t.operator_holds
         now = _clock()
         ours_in = [i.c.channel == self.serves] if self.serves else []
         ours_out = [o.c.channel == self.serves] if self.serves else []
         due = (i.c.retry_at.is_(None)) | (i.c.retry_at <= now)
         # A conversation a person has taken over waits on purpose: not stuck work.
-        due = due & ~taken_over_now(self.t, i.c.conversation_id)
+        due = due & (h.c.conversation_id.is_(None) | (h.c.until <= now))
         with self.engine.connect() as conn:
             waiting = conn.scalar(
-                select(func.extract("epoch", now - func.min(i.c.received_at))).where(
-                    i.c.processed_at.is_(None), due, *ours_in
+                # One that waited through a hold (a takeover, a handoff) waits since it ended.
+                select(
+                    func.extract("epoch", now - func.min(func.greatest(i.c.received_at, h.c.until)))
                 )
+                .select_from(i.outerjoin(h, h.c.conversation_id == i.c.conversation_id))
+                .where(i.c.processed_at.is_(None), due, *ours_in)
             )
             sending = conn.scalar(
                 select(func.extract("epoch", now - func.min(o.c.next_attempt_at))).where(
