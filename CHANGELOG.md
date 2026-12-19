@@ -6,6 +6,19 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.101.0] - 2026-12-19
+Nobody waits unseen.
+### Added
+- `meydan.runtime.waiting` (experimental): `RuntimeConfig(waiting_after=timedelta(minutes=15))`
+  states `person.waiting` once for each wait when nobody answered a person for that long, whatever
+  the reason: a conversation someone has and forgot, a handoff, a turn given up, a bug.
+  `waiting(conn, t, after)` reads who waits now. Off unless asked. docs/waiting.md.
+- `notify.when_waiting(engine, t, kind=, ...)`: a subscriber that rings the team for it.
+  `taken_over=False`: only when the agent should have answered.
+### Changed
+- `Handoff(silent=True)` needs `wait` (ValueError): without one, a person nobody answered never
+  heard anything, and a conversation given back could return to the team in silence.
+
 ## [0.100.1] - 2026-12-19
 What a person gives back is the agent's to answer.
 ### Fixed

@@ -54,8 +54,8 @@ Set `wait` to the time in which your team usually answers. If `wait` is too shor
 continues before a person can write. If it is too long, the person waits for nothing. On a channel
 with a reply window (WhatsApp: 24 hours), make `wait` shorter than the window.
 
-**Caution:** Without `wait`, meydan does not remind the team. If nobody comes, the person waits and
-gets no answer. Make sure that the team gets the notification. Or add a sweep that reminds them.
+**Caution:** Without `wait`, a conversation that nobody sees stays quiet. Turn on
+[waiting](waiting.md). It tells the team that a person waits.
 
 ### 2. Does the person get a reply now?
 
@@ -65,7 +65,8 @@ gets no answer. Make sure that the team gets the notification. Or add a sweep th
 | There is no `wait` | nothing (the reply goes) | The person does not wait in silence. |
 | The team usually answers in minutes | `silent=True` with a short `wait` | The team answers first. The person does not see two voices. |
 
-Do not use `silent=True` without `wait`. If nobody comes, the person never gets a reply.
+`silent=True` needs `wait`. Without it, a person whom nobody answers never gets a reply. meydan
+refuses it when the app starts.
 
 The reply goes unless you write `silent=True`. If you forget the setting, the person still gets a
 reply.
