@@ -280,13 +280,32 @@ class Runtime:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=self.cfg.media_sweep_s)
 
+        async def watch() -> None:  # who waits for an answer (meydan.runtime.waiting)
+            while self.cfg.waiting_after is not None and not stop.is_set():
+                try:
+                    await asyncio.to_thread(self.tell_waiting_once)
+                except Exception:
+                    log.exception("waiting sweep error")
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=self.cfg.waiting_sweep_s)
+
         await asyncio.gather(
             self.bus.run(stop),
             loop(self.work_once, "worker"),
             loop(self.send_once, "sender"),
             sweep(),
             forget(),
+            watch(),
         )
+
+    def tell_waiting_once(self) -> int:
+        """State who has waited longer than `RuntimeConfig.waiting_after`."""
+        from meydan.runtime.waiting import tell  # noqa: PLC0415
+
+        if self.cfg.waiting_after is None:
+            return 0
+        with self.engine.begin() as conn:
+            return tell(conn, self.t, self.cfg.waiting_after, channel=self.serves)
 
     def forget_received_once(self) -> int:
         """Drop the received files older than `RuntimeConfig.keep_received` (meydan.media)."""

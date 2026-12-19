@@ -143,6 +143,10 @@ class RuntimeConfig:
     # How long received files are kept; None: until the app deletes them. Swept hourly.
     keep_received: timedelta | None = None
     media_sweep_s: float = 3600.0
+    # A person nobody answered for this long is told to the app as `person.waiting`, whatever the
+    # reason (meydan.runtime.waiting, docs/waiting.md). None: not watched.
+    waiting_after: timedelta | None = None
+    waiting_sweep_s: float = 30.0
 
 
 _STATUS_RANK = {"pending": 0, "sent": 1, "delivered": 2, "read": 3}

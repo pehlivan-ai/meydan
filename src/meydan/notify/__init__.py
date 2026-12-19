@@ -34,6 +34,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from meydan.bus import DomainEvent, Subscriber
 from meydan.runtime.handoff import AGENT, HANDED_OFF
 from meydan.runtime.tables import RuntimeTables
+from meydan.runtime.waiting import WAITING, waiting
 
 log = logging.getLogger(__name__)
 
@@ -409,8 +410,41 @@ def when_handed_off(
     return Subscriber(f"notify.handoff.{kind}", (HANDED_OFF,), handle)
 
 
+def when_waiting(
+    engine: Engine,
+    t: RuntimeTables,
+    *,
+    kind: str,
+    title: Words = lambda w: w.name or "",
+    body: Words = lambda w: w.said,
+    url: Where | None = None,
+    taken_over: bool = True,
+    to: Iterable[str] | None = None,
+) -> Subscriber:
+    """A person nobody answered (`RuntimeConfig.waiting_after`, docs/waiting.md): a subscriber that
+    rings once for one wait, unless they were answered meanwhile. The words read a
+    `meydan.runtime.waiting.Waiting`. `taken_over=False`: not while a person on the team has the
+    conversation (`when_taken_over` rings them at every message). `to`: whose devices (None:
+    all)."""
+    whom = list(to) if to is not None else None
+
+    def ring(fact: DomainEvent) -> None:
+        with engine.begin() as conn:
+            for w in waiting(conn, t, conversation_id=fact.subject_id):
+                if not taken_over and w.held_by not in (None, AGENT):
+                    continue
+                enqueue(conn, t, kind=kind, title=title(w), body=body(w),
+                        url=url(w) if url else None, tag=f"waiting:{w.conversation_id}",
+                        to=whom)  # fmt: skip
+
+    async def handle(fact: DomainEvent) -> None:
+        await asyncio.to_thread(ring, fact)
+
+    return Subscriber(f"notify.waiting.{kind}", (WAITING,), handle)
+
+
 __all__ = [
     "ATTEMPTS", "Example", "Keys", "Kind", "Outcome", "Pusher", "enqueue", "payload", "subscribe",
     "subscribers", "test", "unsubscribe", "when_handed_off", "when_new",
-    "when_taken_over",
+    "when_taken_over", "when_waiting",
 ]  # fmt: skip

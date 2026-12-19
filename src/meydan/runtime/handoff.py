@@ -35,7 +35,7 @@ class Handoff:
     `name`: what the team reads. `description`: when to choose it, read by the agent (only needed
     where the agent chooses, `meydan.handoff.handoff_tool`). `wait`: how long ("10m", "2h")
     before the agent goes on if nobody came; None: until a person gives it back. `silent`: the
-    turn's reply is not sent, so a person can be the first to answer."""
+    turn's reply is not sent, so a person can be the first to answer (only with `wait`)."""
 
     name: str
     description: str = ""
@@ -45,6 +45,11 @@ class Handoff:
     def __post_init__(self) -> None:
         if not self.name.strip() or len(self.name) > 60:
             raise ValueError(f"a handoff's name is 1 to 60 characters: {self.name!r}")
+        if self.silent and self.span is None:
+            raise ValueError(
+                f"handoff {self.name!r}: silent needs a wait. Without one, a person nobody answers "
+                "never hears anything"
+            )
         if self.span is not None and self.span <= timedelta(0):
             raise ValueError(
                 f"handoff {self.name!r}: wait is a time ('10m'); leave it out for none"

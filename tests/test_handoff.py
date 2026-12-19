@@ -299,6 +299,8 @@ def test_a_handoff_the_agent_chooses_says_when():
         Handoff("soon", wait="a while")
     with pytest.raises(ValueError):
         Handoff("")
+    with pytest.raises(ValueError, match="silent needs a wait"):
+        Handoff("quiet for good", silent=True)
 
 
 def test_the_agent_chooses_from_the_apps_list_and_nothing_else():
