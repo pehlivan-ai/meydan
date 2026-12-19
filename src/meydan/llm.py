@@ -287,16 +287,16 @@ class LLM:
             raise RuntimeError("MEYDAN_LLM_GCP_PROJECT is not set (needed for vertex-openai:).")
         if "/" not in name:
             raise ValueError(f"vertex-openai: needs '<publisher>/<model>', got {name!r}.")
+        thinks = name in VERTEX_OPENAI_THINKS
+        # False as well: a model that isn't known to take it could go on thinking.
+        if self.settings.thinking is not None and not thinks:
+            raise ValueError(_cannot_think(f"vertex-openai:{name}", self.settings.thinking))
         client = AsyncOpenAI(
             base_url=vertex_openai_url(self.settings.gcp_project, location or "global"),
             api_key="google-default-credentials",  # replaced per request by GoogleAuth
             http_client=self.google_http_client,
             max_retries=0,  # retries live in the transport, not here as well
         )
-        thinks = name in VERTEX_OPENAI_THINKS
-        # False as well: a model that isn't known to take it could go on thinking.
-        if self.settings.thinking is not None and not thinks:
-            raise ValueError(_cannot_think(f"vertex-openai:{name}", self.settings.thinking))
         return OpenAIChatModel(
             name,
             provider=OpenAIProvider(openai_client=client),
