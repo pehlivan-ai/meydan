@@ -8,6 +8,11 @@ tables or APIs; the entry says how to upgrade).
 
 ## [0.100.0] - 2026-12-19
 The agent leaves a conversation to a person.
+
+> **A note from the developer.** Happy meydan v0.100! A meydan is a town square, and in this release
+> the agent learns to step aside there and let a person speak. Thank you to everyone who built with
+> it, broke it and said so. Here's to many more hundreds. Nice yüzlere!
+
 ### Added
 - `meydan.handoff` (experimental, extra `runtime`): `Handoff(name, description, wait=, silent=)` is
   one way to hand a conversation to a person, declared by the app; meydan has none of its own.
