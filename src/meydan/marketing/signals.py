@@ -8,7 +8,7 @@ signal waits, so nothing is lost while a token or a dataset is still missing.
 
 import uuid
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Connection, Engine, select
@@ -21,8 +21,6 @@ from meydan.outcomes import ACTOR, REACHED, Outcomes
 if TYPE_CHECKING:
     from meydan.marketing import MarketingTables
     from meydan.marketing.clicks import Clicks
-
-WINDOW = timedelta(days=7)  # Meta takes an event at most seven days back
 
 
 def _now() -> datetime:
@@ -79,12 +77,12 @@ class Signals:
                 conn,
                 uuid.UUID(o.about.id),
                 before=o.at,
-                within=WINDOW,
+                within=self.network.click_window,
                 network=self.network.network,
             )
         if click is None or not click.click.click_id:
-            return self._keep(outcome_id, event, "skipped", "no ad click in the seven days before")
-        if self.now() - o.at >= WINDOW:
+            return self._keep(outcome_id, event, "skipped", "no ad click before it")
+        if self.now() - o.at >= self.network.event_window:
             return self._keep(outcome_id, event, "expired", "older than the network takes")
         if not self.network.ready:
             return Later(self.wait_s)

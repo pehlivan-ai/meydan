@@ -10,12 +10,14 @@ the click's id, so the ads learn who comes to more than a conversation. From Met
 - each event: `action_source: business_messaging`, `messaging_channel: whatsapp`, and in
   `user_data` the account and the `ctwa_clid`. With the click id nothing about the person (no
   phone, no email) is sent; events without one are not sent at all here;
-- an event's time is at most seven days back;
+- an event's time is at most seven days back (`event_window`);
+- a click id has no age limit of its own (`click_window`): Meta's seven days for attributing an
+  event are stated for matching by hashed contact details, which is not done here;
 - only Meta's messaging events are taken (`EVENTS`).
 """
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -58,6 +60,10 @@ class MetaConversions:
     dataset, the token and the account are given: signals wait meanwhile."""
 
     network = "meta"
+    # How old an event may be when it is told, and how long before the event its click may be
+    # (None: however long). The network's own rules, so they are here and not in `Signals`.
+    event_window = timedelta(days=7)
+    click_window: timedelta | None = None
 
     def __init__(
         self,
