@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+
+## [0.102.0] - 2026-12-19
+Where people met the business, and every network told in its own words.
+
 ### Added
 - `meydan.marketing`: conversions go to several networks, `Signals(..., to=[...])`. Each is told in its
   own words and none holds up another. What a network answers is `marketing.Network`, so an app can
