@@ -168,6 +168,26 @@ class Worker(_Part):
             )
         )
 
+    def turn_of(self, key: uuid.UUID) -> tuple[Turn, uuid.UUID] | None:
+        """See `Runtime.turn_of`. Reads only: no lock, nothing is taken."""
+        i = self.t.inbox
+        with self.engine.connect() as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    self._rows()
+                    .where(i.c.conversation_id == key, i.c.processed_at.is_(None))
+                    .order_by(i.c.sent_at, i.c.id)
+                ).mappings()
+            ]
+            if rows:
+                return _turn_from_rows(key, rows), rows[-1]["id"]
+            newest = self._rows().where(i.c.conversation_id == key).order_by(i.c.sent_at.desc())
+            last = conn.execute(newest.limit(1)).mappings().first()
+        if last is None:
+            return None
+        return replace(_turn_from_rows(key, [dict(last)]), messages=()), last["id"]
+
     async def _turn(self, key: uuid.UUID) -> int:
         conn = await asyncio.to_thread(self.engine.connect)
         try:

@@ -25,6 +25,7 @@ The core has no web framework (like `meydan.auth`); `meydan.operator.web` (extra
 """
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -409,6 +410,7 @@ def send(
     text: str,
     by: uuid.UUID,
     *,
+    messages: Sequence[Outbound] | None = None,
     take_over_for: timedelta | None = timedelta(minutes=30),
     taken_by: str | None = None,
     seen: str | None = None,
@@ -418,6 +420,9 @@ def send(
     `seen`: the last line they saw ("in:<id>" / "out:<id>"). If the agent or someone on the team
     answered after it, AnsweredMeanwhileError (nothing is sent): they look first. Without `seen`
     it is sent as it is (an app that doesn't want the check, or "send anyway").
+
+    `messages`: send these in its place (several bubbles, a pin), e.g. a draft of the agent's
+    (meydan.assist).
 
     It goes to whoever wrote last, from the endpoint they wrote to, queued like any message (paced,
     retried, its delivery recorded). Writing takes it over for `take_over_for` (None: not),
@@ -448,7 +453,7 @@ def send(
         from_number=last.to,
         to=last.sender,
         recipient_identity_id=last.sender_identity_id,
-        messages=[Outbound.text_message(text)],
+        messages=list(messages) if messages else [Outbound.text_message(text)],
         author="staff",
         author_actor_id=by,
     )

@@ -330,6 +330,11 @@ def _parts(message: dict, channel: str) -> dict:
     return out
 
 
+def as_shown(message: dict, channel: str) -> dict:
+    """A message not sent yet (an `Outbound.to_payload`), in the parts a thread's line has."""
+    return _said(message, {}) | _parts(message, channel)
+
+
 def _alt(message: dict) -> str | None:
     text = message.get("text") or ""
     if text.startswith("[image: ") and "]" in text:

@@ -86,6 +86,10 @@ def as_tool(fn: Callable[..., Any], context: Context) -> Callable[..., Any]:
 
     @functools.wraps(fn)
     def tool(ctx: RunContext[Any], **kwargs: Any) -> Any:
+        now = current_turn()
+        if now is not None and now.drafting is not None and not only_reads:
+            now.drafting.proposed.append((fn.__name__, kwargs))
+            return {"error": NOT_WHILE_DRAFTING}
         try:
             with context(ctx) as tool_ctx:
                 result = fn(tool_ctx, **kwargs)
@@ -257,6 +261,27 @@ NOBODY_CAME = (
     "You handed this conversation to a person ({what}) and nobody wrote. It is yours again: reply "
     "to them now, saying only what you know. Never mention the wait."
 )
+# Writing for a person on the team who has the conversation (meydan.assist).
+DRAFTING = (
+    "You are drafting for a person on the team, who has this conversation now and knows it. They "
+    "read your draft, change it and send it themselves: write the reply exactly as it would go to "
+    "the person, with nothing to the team in it. Leave out what you don't know: they see it."
+)
+DRAFT_BEFORE = (
+    "The draft as it is now (what is marked theirs, the person wrote: keep it unless they say "
+    "otherwise, and leave the mark out): {before}"
+)
+DRAFT_ASKED = (
+    "A person on the team, who has this conversation now, asks you something for themselves: "
+    "{question}. Answer them, not the customer, in one or two short sentences, with only what your "
+    "tools and what you were told say. Say so when you don't know."
+)
+DRAFT_NOTE = "The person on the team said of it: {note}. Write it again so."
+NOT_WHILE_DRAFTING = (
+    "Not done, because you are drafting: the person on the team sees that you would do it, and "
+    "decides. Go on with the draft, and never say that it is done."
+)
+DRAFT_FIRST = "(No new message from them: everything they wrote was answered. {asks})"
 LOOK_AGAIN_MIN = timedelta(minutes=10)  # a quiet look sets the next one no sooner than this
 
 
@@ -340,6 +365,23 @@ class AgentHandler:
         why = getattr(turn, "why", None)
         back = getattr(turn, "handed_off", None)
         what = ": ".join(x for x in (back.name, back.note) if x) if back else ""
+        ctx = current_turn()
+        drafting = ctx.drafting if ctx is not None else None
+        if drafting is not None:
+            asks = (
+                [DRAFT_ASKED.format(question=drafting.question)]
+                if drafting.question
+                else [DRAFTING]
+            )
+            if drafting.before:
+                asks.append(DRAFT_BEFORE.format(before=" / ".join(drafting.before)))
+            if drafting.note:
+                asks.append(DRAFT_NOTE.format(note=drafting.note))
+            if not turn.messages:
+                return DRAFT_FIRST.format(asks=" ".join(asks)) + (
+                    "\n\n(" + "\n".join(lines) + ")" if lines else ""
+                )
+            lines.extend(asks)
         if not turn.messages:
             asks = HANDED_BACK.format(what=what) if back else FOLLOW_UP.format(why=why or "")
             return asks + ("\n\n(" + "\n".join(lines) + ")" if lines else "")
@@ -435,7 +477,12 @@ class AgentHandler:
 
         prompt = self.prompt(turn) if prompt is None else prompt
         # Looking again on its own (no new message): it may also stay quiet (Quiet).
-        more = {} if turn.messages else {"output_type": [self.agent.output_type, Quiet]}
+        ctx = current_turn()
+        drafts = ctx is not None and ctx.drafting is not None
+        looks = not turn.messages and not drafts
+        more = {"output_type": [self.agent.output_type, Quiet]} if looks else {}
+        if drafts and ctx.drafting.settings:
+            more["model_settings"] = ctx.drafting.settings
         async with asyncio.timeout(self.timeout_s):
             result = await self.agent.run(
                 prompt, deps=self.deps(turn), message_history=list(history), **more
