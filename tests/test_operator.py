@@ -275,3 +275,73 @@ async def test_http_one_conversation_summary_conflict_and_audit(world):
     assert [tuple(r) for r in acts if r.action.startswith("operator:")] == [
         ("operator:takeover", "crm:user/7"), ("operator:takeover", "crm:user/8")
     ]  # fmt: skip
+
+
+# --- what the agent gave up on -------------------------------------------------------------
+
+
+@pytest.fixture
+async def given_up(db):
+    """Anna asked while something the agent needs was broken: its turns failed, it gave up, and
+    nothing told her. It works again now."""
+    works = {"now": False}
+
+    async def needs_something(turn):
+        if not works["now"]:
+            raise RuntimeError("down")
+        return [Outbound.text_message(f"re: {turn.text}")]
+
+    rt = runtime(db, needs_something, FakeChannel(), max_turn_attempts=1)
+    receive(rt, [msg("g1", "how much?", NOW, sender=ANNA)])
+    await rt.work_once()
+    works["now"] = True
+    assert await rt.work_once() == 0  # nobody will answer her by themselves
+    with rt.engine.connect() as c:
+        conv, error = c.execute(select(rt.t.inbox.c.conversation_id, rt.t.inbox.c.error)).one()
+    assert error.startswith("gave up")
+    return rt, conv
+
+
+async def test_given_back_the_agent_answers_what_it_had_given_up_on(given_up):
+    rt, conv = given_up
+    with rt.engine.begin() as c:
+        operator.takeover(c, rt.t, conv, "ada")
+    await rt.work_once()
+    assert outs(rt, conv) == []  # it waits with the person who has it
+    with rt.engine.begin() as c:
+        operator.handback(c, rt.t, conv)
+    await rt.work_once()
+    assert outs(rt, conv) == [("agent", "re: how much?")]
+
+
+async def test_when_a_takeover_runs_out_the_agent_answers_what_it_had_given_up_on(given_up):
+    rt, conv = given_up
+    h = rt.t.operator_holds
+    with rt.engine.begin() as c:
+        operator.takeover(c, rt.t, conv, "ada", timedelta(minutes=5))
+        c.execute(update(h).values(until=h.c.at - timedelta(seconds=1)))  # five minutes later
+    await rt.work_once()
+    assert outs(rt, conv) == [("agent", "re: how much?")]
+
+
+async def test_what_a_person_answered_is_not_answered_again_after_giving_up(given_up):
+    rt, conv = given_up
+    with rt.engine.begin() as c:
+        ada = operator.staff_actor(c, rt.t, "crm:user/7", "Ada")
+        operator.send(c, rt, conv, "It is 50.", ada, taken_by="ada")  # writing takes it over
+        operator.handback(c, rt.t, conv)
+        operator.takeover(c, rt.t, conv, "ada")
+        operator.handback(c, rt.t, conv)
+    await rt.work_once()
+    assert outs(rt, conv) == [("staff", "It is 50.")]
+
+
+async def test_what_it_gave_up_on_stays_closed_once_the_channel_takes_no_reply(given_up):
+    rt, conv = given_up
+    i = rt.t.inbox
+    with rt.engine.begin() as c:
+        days = timedelta(days=2)
+        c.execute(update(i).values(sent_at=i.c.sent_at - days, received_at=i.c.received_at - days))
+        operator.takeover(c, rt.t, conv, "ada")
+        operator.handback(c, rt.t, conv)
+    assert await rt.work_once() == 0

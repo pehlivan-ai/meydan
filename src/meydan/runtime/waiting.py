@@ -38,6 +38,18 @@ class Waiting:
     first: uuid.UUID  # the first unanswered message
 
 
+def given_up_unanswered(t: RuntimeTables):
+    """A SQL condition on the inbox: a turn gave up on this message, and no reply went since."""
+    i, o = t.inbox, t.outbox
+    replied = exists().where(
+        o.c.conversation_id == i.c.conversation_id,
+        o.c.created_at > i.c.received_at,
+        o.c.author.in_(("agent", "staff")),
+        o.c.status.not_in(NEVER_REACHED),
+    )
+    return and_(i.c.error.like("gave up%"), ~replied)
+
+
 def waiting(
     conn: Connection,
     t: RuntimeTables,
@@ -50,14 +62,8 @@ def waiting(
     the message, or a turn gave up on it and no reply went since. Once a hold ended (given back,
     or its time was up), the time runs from there. A handoff with `wait` still in force is not
     waiting: it ends by itself."""
-    i, o, h = t.inbox, t.outbox, t.operator_holds
-    replied = exists().where(
-        o.c.conversation_id == i.c.conversation_id,
-        o.c.created_at > i.c.received_at,
-        o.c.author.in_(("agent", "staff")),
-        o.c.status.not_in(NEVER_REACHED),
-    )
-    open_ = or_(i.c.processed_at.is_(None), and_(i.c.error.like("gave up%"), ~replied))
+    i, h = t.inbox, t.operator_holds
+    open_ = or_(i.c.processed_at.is_(None), given_up_unanswered(t))
     where = [open_]
     if channel is not None:
         where.append(i.c.channel == channel)

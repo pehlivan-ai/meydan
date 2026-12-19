@@ -34,11 +34,13 @@ from sqlalchemy.dialects.postgresql import insert
 
 from meydan import conversations
 from meydan.channels.base import Address, Outbound
+from meydan.rules import DEFAULT, Rules
 from meydan.runtime import identity
 from meydan.runtime.follow_up import drop as drop_follow_up
 from meydan.runtime.handoff import AGENT, WHY
 from meydan.runtime.reach import wrote_at
 from meydan.runtime.tables import RuntimeTables
+from meydan.runtime.waiting import given_up_unanswered
 
 
 class WindowClosedError(Exception):
@@ -288,6 +290,7 @@ def takeover(
     *,
     replace: bool = False,
     extend_only: bool = False,
+    rules: Rules = DEFAULT,
 ) -> Takeover:
     """Take a conversation over: the agent stops answering it, for `for_` or until `handback`.
 
@@ -295,7 +298,11 @@ def takeover(
     handed off is anyone's to take, and stays marked until a person writes. With
     `extend_only` (what writing does) an existing takeover is never shortened: one until handed
     back stays so. The agent's replies queued and not yet sent are cancelled: once a person has
-    it, nothing the agent drafted before goes out."""
+    it, nothing the agent drafted before goes out.
+
+    What the agent had given up on and nobody answered waits again, as what arrives meanwhile
+    does: the person answers it, or the agent does once it has the conversation back. Not what
+    the channel (`rules`) no longer lets us answer."""
     h, o = t.operator_holds, t.outbox
     conn.execute(
         select(func.pg_advisory_xact_lock(func.hashtextextended(f"operator:{conversation_id}", 0)))
@@ -335,9 +342,34 @@ def takeover(
         .returning(o.c.id, o.c.conversation_id, o.c.status)
     ).all()
     conversations.statuses(conn, t, cancelled)
+    _reopen_given_up(conn, t, conversation_id, rules)
     conversations.changed(conn, t, conversation_id, conversations.TAKEOVER,
                           {"taken_by": taken_by[:200], "until": until})  # fmt: skip
     return Takeover(taken_by[:200], until, now, values["handoff"], values["handoff_note"])
+
+
+def _reopen_given_up(
+    conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID, rules: Rules
+) -> None:
+    """Messages a turn gave up on wait for an answer again, their tries counted anew. At the
+    takeover, not at the handback: a takeover can also run out, and nothing runs then."""
+    i = t.inbox
+    rows = conn.execute(
+        select(i.c.id, i.c.channel, (func.now() - wrote_at(i)).label("age")).where(
+            i.c.conversation_id == conversation_id, given_up_unanswered(t)
+        )
+    ).all()
+    can = []
+    for r in rows:
+        window = rules.of(r.channel).reply_window
+        if window is None or r.age <= window:
+            can.append(r.id)
+    if can:
+        conn.execute(
+            update(i)
+            .where(i.c.id.in_(can))
+            .values(processed_at=None, error=None, attempts=0, retry_at=None)
+        )
 
 
 def handback(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> bool:
@@ -473,6 +505,7 @@ def send(
             take_over_for,
             replace=True,
             extend_only=True,
+            rules=runtime.rules,
         )
     # A person answered: the handoff is done, and the agent does not look again for it.
     h, cv = t.operator_holds, t.conversations
