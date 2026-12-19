@@ -138,11 +138,11 @@ class Clicks:
         actor_id: uuid.UUID,
         *,
         before: datetime,
-        within: timedelta,
+        within: timedelta | None = None,
         network: str = "meta",
     ) -> Kept | None:
-        """The person's latest click with a click id on this network, in the `within` before
-        `before` (a conversion goes back with the click that led to it)."""
+        """The person's latest click with a click id on this network before `before` (a conversion
+        goes back with the click that led to it); with `within`, no older than that."""
         t = self.t
         row = conn.execute(
             select(t)
@@ -151,7 +151,7 @@ class Clicks:
                 t.c.network == network,
                 t.c.click_id.is_not(None),
                 t.c.at <= before,
-                t.c.at > before - within,
+                *([t.c.at > before - within] if within is not None else []),
             )  # fmt: skip
             .order_by(t.c.at.desc())
             .limit(1)

@@ -216,6 +216,27 @@ async def test_no_click_no_person_or_too_old_is_let_go_with_the_reason(world):
     assert meta.got == []
 
 
+async def test_what_takes_longer_than_a_week_still_goes_with_its_click(world):
+    """Booked the day of the click, attended ten days later: the event is fresh, the click old."""
+    engine, rt, mt, ot, business = world
+    meta = Meta()
+    outcomes, clicks, signals, _ = parts(world, meta)
+    _, identity_id = arrive(world, REFERRAL)
+    await _drain_clicks(clicks, world)
+    person = person_of(world, identity_id)
+    attended = datetime.now(UTC) + timedelta(days=10)
+    with engine.begin() as c:
+        [conv] = outcomes.record(
+            c, Conversion("app.trial_booked", Owner.actor(business), about=Owner.actor(person),
+                          at=attended), source="attended:1")  # fmt: skip
+        assert clicks.last(c, person, before=attended, within=timedelta(days=7)) is None
+    signals.now = lambda: attended + timedelta(hours=1)
+    await signals.handle(conv.id)
+    with engine.connect() as c:
+        assert signals.of(c, conv.id).state == "sent"
+    assert len(meta.got) == 1
+
+
 async def test_too_old_for_meta_expires(world):
     engine, rt, mt, ot, business = world
     outcomes, clicks, signals, _ = parts(world)
