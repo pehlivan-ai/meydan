@@ -147,6 +147,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.visibility` | What a signed-in person sees, applied inside the read models. | [visibility](docs/visibility.md) | available |
 | `meydan.operator` | A person on the team takes over a conversation, writes as themselves, and gives it back. | [operator](docs/operator.md) | available (`api`) |
 | `meydan.handoff` | The agent hands a conversation to a person, for a time or until given back. | [handoff](docs/handoff.md) | experimental (`runtime`) |
+| `meydan.assist` | While a person answers, the agent drafts and changes the draft as they say. | [assist](docs/assist.md) | experimental (`runtime`, `agent`) |
 | `meydan.runtime.waiting` | A person whom nobody answered is told to the team, whatever the reason. | [waiting](docs/waiting.md) | experimental (`runtime`) |
 | `meydan.conversations` | Everything a console needs to show a team its conversations and act in them, as it happens: the parts in one table (list, thread, unread, the compose box's desk, takeover, writing as yourself), every change as a `conversation.*` event with the conversation's version (a message, its ticks, a turn, "thinking", a takeover, a read mark), a stream filtered for each reader, and presence (who is looking or writing). meydan gives the data and the events; the app gives the screen. | [conversations](docs/conversations.md) | experimental (`api`) |
 | `meydan.notify` | Web Push notifications to the team's own devices. | [notify](docs/notify.md) | available (`notify`) |
@@ -290,6 +291,7 @@ Each recipe is a few lines in your app. The docs have the code.
 | send a file that you keep in your own storage | `meydan.media` | [media](docs/media.md) |
 | let a person on the team take over a conversation | `meydan.operator` | [operator](docs/operator.md) |
 | let the agent leave a conversation to a person, with a time limit if you want one | `meydan.handoff` | [handoff](docs/handoff.md) |
+| let the agent help a person on the team who is answering | `meydan.assist` | [assist](docs/assist.md) |
 | build a console or dashboard of conversations that updates as things happen | `meydan.conversations` | [conversations](docs/conversations.md) |
 | notify the team's phones | `meydan.notify` | [notify](docs/notify.md) |
 | act on something that happened, in its own time (and another process) | `meydan.bus` | [bus](docs/bus.md) |

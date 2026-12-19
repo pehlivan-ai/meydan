@@ -6,6 +6,18 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.103.0] - 2026-12-19
+The agent works beside the person who answers.
+### Added
+- `meydan.assist` (experimental, extras `runtime` + `agent`): while a person has a conversation, the
+  agent drafts what they could say. `Assist(runtime).draft(conversation_id)` is a fork of the app's
+  own agent: nothing is sent, and a tool that changes something is listed (`Draft.proposed`) and not
+  run. `revise(conversation_id, messages, note)` changes what is on the screen as the person says,
+  with an `Editor` of its own if given: code keeps every message it was not told to change.
+  `meydan.assist.web.routes` (extra `api`). docs/assist.md.
+- `operator.send(..., messages=)`: several messages, or a pin, as the person.
+- `Runtime.turn_of(conversation_id)`: the turn a conversation would get now, read only.
+
 ## [0.102.0] - 2026-12-19
 Where people met the business, and every network told in its own words.
 

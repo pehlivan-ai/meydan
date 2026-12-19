@@ -13,6 +13,18 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class Drafting:
+    """This turn writes a draft for a person on the team (meydan.assist): nothing is sent and no
+    tool that changes something runs. `proposed`: what it would have run."""
+
+    note: str = ""  # what the person said about the draft before
+    before: tuple[str, ...] = ()
+    question: str = ""  # they ask the agent something: the answer is for them, not for a draft
+    proposed: list[tuple[str, dict]] = field(default_factory=list)
+    settings: object = None  # the model's settings for this run only
+
+
+@dataclass
 class TurnContext:
     turn_id: uuid.UUID
     conversation_id: uuid.UUID
@@ -38,6 +50,7 @@ class TurnContext:
     came_back: str | None = None
     # What this turn answers waited through a hold already: it is not made to wait again.
     waited: bool = False
+    drafting: Drafting | None = None
 
     @property
     def acted(self) -> bool:

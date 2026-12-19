@@ -298,6 +298,11 @@ class Runtime:
             watch(),
         )
 
+    def turn_of(self, conversation_id: uuid.UUID) -> "tuple[Turn, uuid.UUID] | None":
+        """The turn this conversation would get now, and the id of their newest message: what they
+        wrote that nobody answered, or no messages when everything was. None: nobody wrote."""
+        return self._worker.turn_of(conversation_id)
+
     def tell_waiting_once(self) -> int:
         """State who has waited longer than `RuntimeConfig.waiting_after`."""
         from meydan.runtime.waiting import tell  # noqa: PLC0415
