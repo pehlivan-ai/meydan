@@ -19,6 +19,14 @@ Nobody waits unseen.
 - `Handoff(silent=True)` needs `wait` (ValueError): without one, a person nobody answered never
   heard anything, and a conversation given back could return to the team in silence.
 
+## [0.100.2] - 2026-12-19
+What takes longer than a week still reaches the ad it came from.
+### Fixed
+- `meydan.marketing`: a conversion goes with the person's latest ad click however long before it was
+  (it was dropped after seven days, so what takes longer than a week, a lesson attended, an
+  enrolment, never reached the ad). An event's own seven days stand. Both are now the network's
+  (`MetaConversions.event_window`, `click_window`); `Clicks.last(within=)` may be left out.
+
 ## [0.100.1] - 2026-12-19
 What a person gives back is the agent's to answer.
 ### Fixed

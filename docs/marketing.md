@@ -47,7 +47,7 @@ runtime = Runtime(..., subscribers=[*clicks.subscribers(), *signals.subscribers(
 | Promise | How |
 |---|---|
 | Only the business's conversions go, and only those the app maps | `Signals` takes `outcome.reached` only when it is a conversion named in `send` |
-| Nothing about the person but the click goes | the event carries the account and the click id (`ctwa_clid`); no phone, no email. A conversion with no click in the seven days before it is not sent (`skipped`) |
+| Nothing about the person but the click goes | the event carries the account and the click id (`ctwa_clid`); no phone, no email. A conversion with no click before it is not sent (`skipped`) |
 | Each conversion goes once | `event_id` is the outcome's id (Meta takes the same event once), and what happened to it is kept, one row per conversion and network |
 | Nothing is lost while the network is not set up | without a dataset, a token or an account the signal waits (`wait_s`) and goes once they are given; one older than the network takes is let go (`expired`) |
 | A refusal is seen, a hiccup is tried again | a 4xx is kept as `failed` with Meta's code and dead on the bus; a 429, a 5xx or a transient error is retried with the bus's backoff |
@@ -66,7 +66,12 @@ From Meta's guide, *Conversions API for Business Messaging*:
   `ViewContent`, `OrderCreated`, `OrderShipped`, `OrderDelivered`, `OrderCanceled`,
   `OrderReturned`, `CartAbandoned`, `RatingProvided`, `ReviewProvided`. Meta asks that they stand
   for what happens in the conversation, not on a website.
-- An event's time is at most seven days back.
+- An event's time is at most seven days back, so tell an outcome soon after it happened. How long
+  ago the click was does not matter: a trial booked today and attended ten days later both go with
+  the same click. Whether Meta credits the ad for a late one is its own report's matter; the app's
+  outcomes and clicks keep the connection for as long as it keeps the person.
+- These limits are a network's own (`MetaConversions.event_window`, `click_window`), not
+  `Signals`': another network brings its own.
 - `test_event_code` (Events Manager's *Test events*) shows events without counting them.
 
 ## Why this shape
