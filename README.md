@@ -139,7 +139,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.reply` | A reply as bubbles, then attachments (a map pin, a photo, a contact card, a link button, choices). The model names a thing, and your code finds it. The shape is checked where the model makes it. | [reply](docs/reply.md) | available |
 | `meydan.media` | Files that you send, kept once by their SHA-256, in a store that you choose (Postgres by default). | [media](docs/media.md) | available |
 | `meydan.tools` | The tool contract: the person comes from the channel, never from the model. | `meydan.tools` docstring | available |
-| `meydan.llm` | Models from spec strings (`openrouter:…`, `vertex:…`, `vertex-openai:…`), a fallback chain, a concurrency limit per provider, one retry layer. | `meydan.llm` docstring | available |
+| `meydan.llm` | Models from spec strings (`openrouter:…`, `vertex:…`, `vertex-openai:…`), a fallback chain, a concurrency limit per provider, one retry layer, one setting for how much the model thinks. | [llm](docs/llm.md) | available |
 | `meydan.clock` | The one place that converts time and writes dates for people. | `meydan.clock` docstring | available |
 | `meydan.observe` | One record per turn and per model call (time, tokens, cost). Read models for an admin service. How far each message got. | [observe](docs/observe.md) | available |
 | `meydan.auth` | Sign-in with a code sent from an address that meydan knows. Sessions, scopes, service keys. | [auth](docs/auth.md) | available (`api`) |

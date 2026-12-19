@@ -144,3 +144,111 @@ async def test_google_auth_puts_a_fresh_bearer_on_each_request():
         auth.credentials.valid = False  # expired
         await c.get("https://x/c")
     assert seen == ["Bearer t1", "Bearer t1", "Bearer t2"]
+
+
+# --- thinking: one setting, each provider's own words ---
+
+OPENROUTER = "openrouter:deepseek/deepseek-v4.1-flash-1017"
+VERTEX_OPENAI = "vertex-openai:deepseek-ai/deepseek-v4.1-flash-1017-maas@global"
+
+
+async def asked_for(thinking, *specs, agent=None, refuse_first=False) -> list[dict]:
+    """What the providers were asked, request by request, with the real models in between."""
+    import json
+
+    from pydantic_ai import Agent
+
+    asked: list[dict] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        asked.append({k: body[k] for k in ("reasoning", "reasoning_effort") if k in body})
+        if refuse_first and len(asked) == 1:
+            return httpx.Response(400, json={"error": {"message": "no", "code": 400}})
+        return httpx.Response(
+            200,
+            json={
+                "id": "1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": body["model"],
+                "provider": "p",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "native_finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "ok"},
+                    }
+                ],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+        )
+
+    llm = LLM(
+        LLMSettings(
+            model=specs[0],
+            fallback_models=list(specs[1:]),
+            openrouter_api_key="k",
+            gcp_project="p",
+            thinking=thinking,
+        )
+    )
+    # Both are cached properties: what is set here is what the models are built with.
+    llm.http_client = llm.google_http_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(answer)
+    )
+    await Agent(llm.get_model(), model_settings=agent).run("hi")
+    return asked
+
+
+@pytest.mark.parametrize("level", ["low", "medium", "high", "max"])
+async def test_the_same_level_reaches_both_providers(level):
+    [openrouter] = await asked_for(level, OPENROUTER)
+    [vertex] = await asked_for(level, VERTEX_OPENAI)
+    assert openrouter["reasoning"]["effort"] == vertex["reasoning_effort"] == level
+
+
+async def test_off_is_said_and_not_set_says_nothing():
+    assert await asked_for(False, OPENROUTER) == [{"reasoning": {"effort": "none"}}]
+    assert await asked_for(False, VERTEX_OPENAI) == [{"reasoning_effort": "none"}]
+    assert await asked_for(None, OPENROUTER) == [{}]
+    assert await asked_for(None, VERTEX_OPENAI) == [{}]
+
+
+@pytest.mark.parametrize("spec", [OPENROUTER, VERTEX_OPENAI])
+async def test_an_agent_says_otherwise_for_itself(spec):
+    [asked] = await asked_for("high", spec, agent={"thinking": False})
+    assert asked in ({"reasoning": {"effort": "none"}}, {"reasoning_effort": "none"})
+
+
+async def test_a_fallback_thinks_as_much_as_the_model_it_replaces():
+    first, second = await asked_for("high", VERTEX_OPENAI, OPENROUTER, refuse_first=True)
+    assert first["reasoning_effort"] == second["reasoning"]["effort"] == "high"
+
+
+@pytest.mark.parametrize("thinking", ["high", False])
+def test_a_model_not_known_to_take_it_is_refused_when_it_is_built(thinking):
+    llm = LLM(LLMSettings(model="x:y", gcp_project="p", thinking=thinking))
+    with pytest.raises(ValueError, match="deepseek-v4.1-flash-maas"):
+        llm.model("vertex-openai:deepseek-ai/deepseek-v4.1-flash-maas")
+
+
+def test_gemini_gets_it_too_and_one_that_cannot_is_refused():
+    from types import SimpleNamespace
+
+    from meydan.llm import _takes_thinking
+
+    llm = LLM(LLMSettings(model="x:y", gcp_project="p", thinking="low"))
+    model = llm.model("vertex:gemini-3-flash-preview").wrapped
+    assert model.settings["thinking"] == "low" and _takes_thinking(model)
+    assert not _takes_thinking(SimpleNamespace(profile={}))
+
+
+def test_thinking_is_read_from_the_environment_as_text(monkeypatch):
+    for text, value in {"high": "high", "none": False, "false": False, "": None}.items():
+        monkeypatch.setenv("MEYDAN_LLM_THINKING", text)
+        assert LLMSettings(model="x:y").thinking == value
+    for wrong in ("a lot", True, "xhigh"):  # the last two differ from provider to provider
+        with pytest.raises(ValueError, match="thinking"):
+            LLMSettings(model="x:y", thinking=wrong)
