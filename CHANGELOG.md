@@ -18,6 +18,10 @@ Nobody waits unseen.
 ### Changed
 - `Handoff(silent=True)` needs `wait` (ValueError): without one, a person nobody answered never
   heard anything, and a conversation given back could return to the team in silence.
+### Fixed
+- `meydan.runtime.hold`: a decision to wait was lost, without a word, when the message was being
+  marked seen at that moment (both write the same row). The turn then ran as if nobody had decided,
+  so the agent could answer a person who was still writing.
 
 ## [0.100.2] - 2026-12-19
 What takes longer than a week still reaches the ad it came from.

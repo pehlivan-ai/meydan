@@ -9,7 +9,7 @@ docs/hold.md.
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import Connection, exists, select, update
+from sqlalchemy import Connection, exists, func, select, update
 
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import _clock
@@ -28,13 +28,23 @@ def hold(
     now). `answer=False`: it opens no turn alone; it is consumed unless other messages of its
     conversation wait (then it joins their turn). False: already answered."""
     i = t.inbox
-    row = conn.execute(
-        select(i.c.conversation_id, i.c.received_at)
-        .where(i.c.id == inbox_id, i.c.processed_at.is_(None))
-        .with_for_update(skip_locked=True)
-    ).first()
+    waits = select(i.c.conversation_id, i.c.received_at).where(
+        i.c.id == inbox_id, i.c.processed_at.is_(None)
+    )
+    row = conn.execute(waits.with_for_update(skip_locked=True)).first()
     if row is None:
-        return False  # answered, or a turn holds it now
+        # Answered, held by a turn now (its lock lasts as long as the model thinks), or locked for
+        # a moment by something else ("seen" being written). Only the last is worth waiting for,
+        # and a turn is told apart by the conversation's lock (meydan.runtime.worker).
+        key = conn.scalar(waits.with_only_columns(i.c.conversation_id))
+        if key is None:
+            return False
+        turn = func.hashtextextended(f"conversation:{key}", 0)
+        if not conn.scalar(select(func.pg_try_advisory_xact_lock(turn))):
+            return False
+        row = conn.execute(waits.with_for_update()).first()
+        if row is None:
+            return False
     after = row.received_at + timedelta(seconds=max(float(seconds), 0.0))
     values: dict = {"reply_after": after, "hold_reason": reason[:200] or None}
     if not answer:

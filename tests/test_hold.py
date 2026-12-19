@@ -1,9 +1,12 @@
 """Holding a message (meydan.runtime.hold), and replies superseded by a newer message."""
 
-from datetime import timedelta
+import asyncio
+import threading
+import time
+from datetime import UTC, datetime, timedelta
 
 from conftest import T0, msg, receive, runtime
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 from meydan.channels.base import Outbound
 from meydan.observe import acted
@@ -161,3 +164,33 @@ async def test_a_reply_waiting_behind_a_message_that_needs_no_turn_still_goes(db
     with rt.engine.begin() as c:  # decided: nothing to answer (meydan.timing's "nothing")
         hold(c, rt.t, inbox_id(rt, "w2"), 0, "nothing", answer=False)
     assert await answered(rt) == ["got: court 5?"]
+
+
+async def test_a_hold_is_not_lost_to_the_moment_the_message_is_marked_seen(db):
+    """`seen` locks the message's row while it writes `read_at`, side by side with whatever decides
+    the hold. The decision was dropped without a word, and the turn ran as if nobody had decided
+    (found by test_timing failing now and then on CI, 2026-12-19)."""
+    rt = runtime(db, echo)
+    receive(rt, [msg("s1", "hi", datetime.now(UTC))])
+    i = rt.t.inbox
+    with rt.engine.connect() as c:
+        row = c.execute(select(i.c.id)).scalar_one()
+    locked = threading.Event()
+
+    def seen():
+        with rt.engine.begin() as c:
+            c.execute(update(i).where(i.c.id == row).values(read_at=func.clock_timestamp()))
+            locked.set()
+            time.sleep(0.3)
+
+    marking = asyncio.create_task(asyncio.to_thread(seen))
+    await asyncio.to_thread(locked.wait)
+
+    def decide():
+        with rt.engine.begin() as c:
+            return hold(c, rt.t, row, 60, "more is coming")
+
+    assert await asyncio.to_thread(decide)
+    await marking
+    with rt.engine.connect() as c:
+        assert c.scalar(select(i.c.hold_reason)) == "more is coming"
