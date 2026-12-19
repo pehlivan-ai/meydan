@@ -20,5 +20,9 @@ If you do write code (setup, step by step: [docs/getting-started.md](docs/gettin
   events, with no visual design: layouts for general use that an app places and styles its own
   way. General doesn't mean careless: they are built to be good. Dedicated frontend work and
   optimisation haven't been done yet.
+- When a part gives developers a choice, its page says which one to choose. For each situation,
+  write what to use and the reason ("The team answers in minutes: use `silent=True`, so that the
+  team answers first"). Also write when not to use the part. A list of settings is not enough.
+  Example: [docs/handoff.md](docs/handoff.md).
 - Open an issue before large changes. By contributing you agree your work is licensed under
   Apache-2.0.

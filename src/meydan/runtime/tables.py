@@ -620,6 +620,10 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         Column("taken_by", String(200), nullable=False),
         Column("until", DateTime(timezone=True)),
         now_col("at"),
+        # Handed off by the agent (meydan.handoff): which of the app's handoffs, and what the
+        # person should know. Kept while a person who took it has not written. Null: a takeover.
+        Column("handoff", String(60)),
+        Column("handoff_note", Text),
     )
 
     # Notifications (meydan.notify): to the team's own devices, not to the people we talk with.

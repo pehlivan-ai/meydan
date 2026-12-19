@@ -202,7 +202,10 @@ def _merge(conn: Connection, t: RuntimeTables, source: uuid.UUID, target: uuid.U
     conn.execute(delete(p).where(p.c.conversation_id == source))
     # what someone on the team had read stays with the one kept; a hold moves if it had none
     conn.execute(delete(r).where(r.c.conversation_id == source))
-    if conn.scalar(select(h.c.conversation_id).where(h.c.conversation_id == target)) is None:
+    in_force = (h.c.until.is_(None)) | (h.c.until > func.now())
+    held = conn.scalar(select(h.c.conversation_id).where(h.c.conversation_id == target, in_force))
+    if held is None:  # none, or one that ended
+        conn.execute(delete(h).where(h.c.conversation_id == target))
         conn.execute(update(h).where(h.c.conversation_id == source).values(conversation_id=target))
     conn.execute(delete(h).where(h.c.conversation_id == source))
     conn.execute(delete(t.conversations).where(t.conversations.c.id == source))

@@ -245,6 +245,18 @@ FOLLOW_UP = (
     "repeating what you sent. Answer Quiet (nothing is sent; you may say when to look again) "
     "only when nothing waits on them, or you already reminded them since they last wrote.)"
 )
+# The same, after a handoff that nobody answered (meydan.handoff).
+HANDED_BACK = (
+    "(No new message from them: you handed this conversation to a person ({what}) and nobody "
+    "wrote. It is yours again. If they still wait for something you can do or say, write it in one "
+    "or two short sentences, without repeating what you sent. If you have nothing to add, answer "
+    "Quiet.)"
+)
+# And when their message waited for that person.
+NOBODY_CAME = (
+    "You handed this conversation to a person ({what}) and nobody wrote. It is yours again: reply "
+    "to them now, saying only what you know. Never mention the wait."
+)
 LOOK_AGAIN_MIN = timedelta(minutes=10)  # a quiet look sets the next one no sooner than this
 
 
@@ -264,7 +276,7 @@ class Quiet(BaseModel):
 
 WAITED = "You waited for more before answering: {why}"
 # A reply that was not sent because they wrote again first (meydan.runtime: supersede).
-DONE = "Already done in a reply that was not sent (they wrote again meanwhile); not again: {done}"
+DONE = "Already done in a reply that was not sent ({why}); not again: {done}"
 UNSENT = "You were going to say this, but it was not sent: {unsent}"
 # What the last reply carried that could not go (meydan.reply: an attachment left out).
 LEFT_OUT = (
@@ -326,14 +338,18 @@ class AgentHandler:
             with self.engine.connect() as conn:
                 lines.extend(waiting(conn, self.tables, turn.actor_id, self.clock))
         why = getattr(turn, "why", None)
+        back = getattr(turn, "handed_off", None)
+        what = ": ".join(x for x in (back.name, back.note) if x) if back else ""
         if not turn.messages:
-            return FOLLOW_UP.format(why=why or "") + (
-                "\n\n(" + "\n".join(lines) + ")" if lines else ""
-            )
+            asks = HANDED_BACK.format(what=what) if back else FOLLOW_UP.format(why=why or "")
+            return asks + ("\n\n(" + "\n".join(lines) + ")" if lines else "")
+        if back:
+            lines.append(NOBODY_CAME.format(what=what))
         if why and not why.startswith(("send", "whole")):  # it held them (meydan.timing)
             lines.append(WAITED.format(why=why))
         if done := getattr(turn, "done", ()):
-            lines.append(DONE.format(done=", ".join(done)))
+            meanwhile = "a person had it" if back else "they wrote again meanwhile"
+            lines.append(DONE.format(why=meanwhile, done=", ".join(done)))
         if left_out := getattr(turn, "left_out", ()):
             lines.append(LEFT_OUT.format(left_out=", ".join(left_out)))
         if unsent := getattr(turn, "unsent", ()):

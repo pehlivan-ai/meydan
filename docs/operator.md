@@ -2,8 +2,8 @@
 
 A person on the team stepping into a conversation the agent is having: taking it over so the
 agent stays quiet (**takeover**), giving it back (**handback**), writing as yourself, and who has
-read what. When the *agent* hands a conversation to a person, that is a **handoff** (not built
-yet).
+read what. When the *agent* hands a conversation to a person, that is a **handoff**
+([handoff](handoff.md)).
 
 ```python
 from meydan.operator.web import routes as operator_routes

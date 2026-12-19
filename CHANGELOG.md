@@ -6,6 +6,32 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.100.0] - 2026-12-19
+The agent leaves a conversation to a person.
+
+> **A note from the developer.** Happy meydan v0.100! A meydan is a town square, and in this release
+> the agent learns to step aside there and let a person speak. Thank you to everyone who built with
+> it, broke it and said so. Here's to many more hundreds. Nice yüzlere!
+
+### Added
+- `meydan.handoff` (experimental, extra `runtime`): `Handoff(name, description, wait=, silent=)` is
+  one way to hand a conversation to a person, declared by the app; meydan has none of its own.
+  `handoff_tool(*kinds)` lets the agent choose from a closed list, `hand_off(kind, note)` is for
+  code (inside a tool, or anywhere with `conn`, `tables` and `conversation_id`). With `wait` the
+  agent goes on when nobody came, told so (`Turn.handed_off`), once for what waited; without it,
+  when a person gives it back. `silent`: the turn's reply is not sent, so a person can be first.
+  Made when the turn is recorded. The fact `conversation.handoff`. docs/handoff.md.
+- `notify.when_handed_off(engine, t, kind=, ...)`: a subscriber that rings the team.
+- The operator's rows, desk and `Takeover` say `handoff` and what the person should know.
+### Changed
+- New nullable columns `operator_holds.handoff` (String(60)) and `handoff_note` (Text): **an app
+  adds them with a migration before it runs this version.**
+- `operator.handback` ends the hold and keeps its row (it was deleted).
+- `notify.when_taken_over` rings every device while the agent's handoff is nobody's yet.
+### Fixed
+- `Runtime.health`: a message that waited through a takeover waits since the takeover ended, not
+  since it arrived, so a hold that ends is not reported as stuck work.
+
 ## [0.99.0] - 2026-12-18
 The ads learn who came for more than a conversation.
 ### Added

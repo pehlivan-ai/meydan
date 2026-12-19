@@ -32,6 +32,10 @@ class TurnContext:
     filled: list[str] = field(default_factory=list)
     # Attachments of this reply that could not go (their types): `turn.replied`'s `left_out`.
     left_out: list[str] = field(default_factory=list)
+    # The handoff this turn asked for (meydan.handoff: the kind and its note): made when the turn
+    # is recorded. And the one that ended with nobody writing, which is not asked for again.
+    handoff: tuple | None = None
+    came_back: str | None = None
 
     @property
     def acted(self) -> bool:
