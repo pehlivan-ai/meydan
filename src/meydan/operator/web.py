@@ -239,8 +239,9 @@ def routes(
         def take(conn):
             exists_or_404(conn, conversation_id)
             got = operator.takeover(
-                conn, t, conversation_id, reader(person), span, replace=body.replace
-            )
+                conn, t, conversation_id, reader(person), span,
+                replace=body.replace, rules=runtime.rules,
+            )  # fmt: skip
             audited(conn, person, "operator:takeover", conversation_id)
             return got
 

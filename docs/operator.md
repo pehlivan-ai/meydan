@@ -29,7 +29,7 @@ Reads need `ops` and `conversations:read:all`; writes also `operator:write`.
 application, see `auth.issue_service_key`), whom it acts for (`X-On-Behalf-Of`). A dashboard's
 users each keep their own unread counts through one key.
 
-**Takeover.** While a conversation is taken over the agent does not answer it: the worker skips it, checks again in the reply's own transaction (a takeover that lands while the agent thinks still stops the reply), and the agent's unsent replies are cancelled. Its messages wait: what a person answers is marked answered, and the agent answers what is still unanswered once it is handed back or the takeover ends. Someone else's takeover is not overwritten unless `replace` (409). Writing never shortens a takeover. Takeover and handback are audited. Before: a conversation taken over had its
+**Takeover.** While a conversation is taken over the agent does not answer it: the worker skips it, checks again in the reply's own transaction (a takeover that lands while the agent thinks still stops the reply), and the agent's unsent replies are cancelled. Its messages wait: what a person answers is marked answered, and the agent answers what is still unanswered once it is handed back or the takeover ends. What it had given up on (its turns failed) and nobody answered waits again the same way, as long as the channel still lets us answer. Someone else's takeover is not overwritten unless `replace` (409). Writing never shortens a takeover. Takeover and handback are audited. Before: a conversation taken over had its
 messages are received, recorded and marked processed, with no answer. Not an error.
 
 **Writing.** A message from the team goes to whoever wrote last, from the endpoint they wrote
