@@ -135,7 +135,8 @@ list, and it cannot choose a time. `handoff_tool` refuses a handoff that has no 
 | A person on the team writes | The conversation is theirs. The agent does not answer that message. |
 | The `wait` time ends, and nobody wrote | The agent continues. `Turn.handed_off` tells it why. |
 | A person gives it back, and nobody wrote | The same. |
-| A handoff with the same name is asked for again, for a message that already waited | `hand_off` returns `False`. The agent must reply. |
+| A handoff with `wait` is asked for, for a message that already waited: for a handoff, or for a person who gave it back | `hand_off` returns `False`. The agent must reply. |
+| A handoff without `wait` is asked for, for such a message | It starts, unless it is the same handoff. |
 | It is asked for again, for a new message | A new handoff starts. |
 | A person has the conversation already | Nothing changes. |
 | One turn asks for two handoffs | There is one handoff. It has the longer wait and both notes. |

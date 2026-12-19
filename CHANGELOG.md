@@ -6,6 +6,13 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.100.1] - 2026-12-19
+What a person gives back is the agent's to answer.
+### Fixed
+- `meydan.handoff`: a conversation that a person gave back was handed to them again at once, when
+  the agent asked for a handoff in that turn. What already waited is not made to wait again: a
+  handoff with `wait` is refused for it (`hand_off` returns False).
+
 ## [0.100.0] - 2026-12-19
 The agent leaves a conversation to a person.
 
