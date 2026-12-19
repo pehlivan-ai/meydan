@@ -5,6 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+
+## [0.100.2] - 2026-12-19
+What takes longer than a week still reaches the ad it came from.
 ### Fixed
 - `meydan.marketing`: a conversion goes with the person's latest ad click however long before it was
   (it was dropped after seven days, so what takes longer than a week, a lesson attended, an
