@@ -5,6 +5,9 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+
+## [0.103.1] - 2026-12-19
+What the agent gave up on is answered once the team gives the conversation back.
 ### Fixed
 - A message the agent gave up on is answered after a takeover. It stayed closed: the team gave the
   conversation back, and the person got no answer until they wrote again. Now a takeover puts it
