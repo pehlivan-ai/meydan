@@ -16,14 +16,22 @@ the click's id, so the ads learn who comes to more than a conversation. From Met
 - only Meta's messaging events are taken (`EVENTS`).
 """
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta
-from decimal import Decimal
+from collections.abc import Mapping
+from datetime import timedelta
 from typing import Any
 
 import httpx
 
+from meydan.marketing.networks import Signal, SignalError
+
 GRAPH = "https://graph.facebook.com"
+
+# What the token must be allowed, and where a person turns it on.
+PERMISSIONS = ("whatsapp_business_management", "whatsapp_business_manage_events")
+WHERE = (
+    "in the app's dashboard under Use cases > WhatsApp > Customize > Permissions and features, "
+    "then make a new token that has it"
+)
 
 # Meta's guide, "What type of messaging events does the Conversions API for Business Messaging
 # support?": these, and no others (a custom name is refused).
@@ -34,29 +42,9 @@ EVENTS = frozenset({
 })  # fmt: skip
 
 
-class SignalError(Exception):
-    """A network refused or could not be reached; `retryable` says whether trying again helps.
-    Never carries the token."""
-
-    def __init__(self, reason: str, *, retryable: bool):
-        super().__init__(reason)
-        self.retryable = retryable
-
-
-@dataclass(frozen=True)
-class Signal:
-    """One conversion as it goes to a network."""
-
-    event_name: str
-    event_id: str  # the outcome's id: the network takes the same event once
-    at: datetime
-    click_id: str
-    value: Decimal | None = None
-    currency: str | None = None
-
-
 class MetaConversions:
-    """Sends conversions to the WhatsApp Business Account's dataset. Not `ready` until the
+    """Sends conversions to the WhatsApp Business Account's dataset. `send`: which go, as which of
+    Meta's messaging events (`{"app.trial_booked": "LeadSubmitted"}`). Not `ready` until the
     dataset, the token and the account are given: signals wait meanwhile."""
 
     network = "meta"
@@ -68,6 +56,7 @@ class MetaConversions:
     def __init__(
         self,
         *,
+        send: Mapping[str, str],
         dataset_id: str | None,
         access_token: str | None,
         whatsapp_business_account_id: str | None,
@@ -75,6 +64,8 @@ class MetaConversions:
         test_event_code: str | None = None,  # Events Manager's "Test events": seen, not counted
         client: httpx.AsyncClient | None = None,
     ):
+        self.check_events(frozenset(send.values()))
+        self.events = dict(send)
         self.dataset_id, self._token = dataset_id or None, access_token or None
         self.waba = whatsapp_business_account_id or None
         self.version, self.test_event_code = api_version, test_event_code
@@ -131,3 +122,39 @@ class MetaConversions:
         )
         retryable = r.status_code == 429 or r.status_code >= 500 or err.get("is_transient") is True
         raise SignalError(reason, retryable=retryable)
+
+    async def missing(self) -> list[str]:
+        given = {
+            "the WhatsApp Business Account's id": self.waba,
+            "an access token": self._token,
+            "the dataset's id (POST /{account}/dataset makes it or returns the one there is)":
+                self.dataset_id,
+        }  # fmt: skip
+        found = [f"Not given: {what}." for what, value in given.items() if not value]
+        if not self._token:
+            return found
+        granted = await self._ask("me/permissions")
+        if isinstance(granted, str):
+            return [*found, f"Meta does not take the token: {granted}"]
+        has = {p.get("permission") for p in granted if p.get("status") == "granted"}
+        found += [f"The token lacks {p}: turn it on {WHERE}." for p in PERMISSIONS if p not in has]
+        if self.waba and self.dataset_id:
+            sets = await self._ask(f"{self.waba}/dataset")
+            if isinstance(sets, str):
+                found.append(f"The account's dataset can't be read: {sets}")
+            elif self.dataset_id not in {str(d.get("id")) for d in sets}:
+                found.append("The dataset is not this WhatsApp Business Account's.")
+        return found
+
+    async def _ask(self, path: str) -> list[dict[str, Any]] | str:
+        """The rows Meta answers, or why not. The token goes in the header, never in the address."""
+        try:
+            r = await self._client.get(
+                f"{GRAPH}/{self.version}/{path}", headers={"Authorization": f"Bearer {self._token}"}
+            )
+            body = r.json()
+        except (httpx.HTTPError, ValueError) as e:
+            return f"no answer ({type(e).__name__})"
+        if r.status_code >= 300:
+            return str(body.get("error", {}).get("message") or r.status_code)
+        return body.get("data") or []

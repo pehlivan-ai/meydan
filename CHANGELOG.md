@@ -5,6 +5,24 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Added
+- `meydan.marketing`: conversions go to several networks, `Signals(..., to=[...])`. Each is told in its
+  own words and none holds up another. What a network answers is `marketing.Network`, so an app can
+  bring its own.
+- `signals.missing()`: what each network still needs, as sentences a person can act on. Meta's asks
+  Meta which permissions the token has and says where to turn on the one it lacks.
+### Changed
+- `marketing.Clicks` is `Encounters`, `Click` is `Encounter`: where someone met the business, of which
+  an ad click is the first kind. `source_type` is `kind`; `last()` is `last_click(network=)`.
+- `send=` is `MetaConversions`' (it was `Signals`'). `Signals.of()` answers by network.
+- **An app that uses `meydan.marketing` runs this migration before this version:**
+  ```sql
+  ALTER TABLE marketing_clicks RENAME TO marketing_encounters;
+  ALTER TABLE marketing_encounters RENAME COLUMN source_type TO kind;
+  UPDATE marketing_encounters SET kind = 'ad' WHERE kind IS NULL;
+  ALTER TABLE marketing_encounters ALTER COLUMN kind SET NOT NULL;
+  ALTER INDEX ix_marketing_clicks_actor RENAME TO ix_marketing_encounters_actor;
+  ```
 
 ## [0.101.0] - 2026-12-19
 Nobody waits unseen.
