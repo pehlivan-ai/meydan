@@ -5,6 +5,11 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Fixed
+- A message the agent gave up on is answered after a takeover. It stayed closed: the team gave the
+  conversation back, and the person got no answer until they wrote again. Now a takeover puts it
+  back among what waits, if nobody answered it and the channel still lets us answer.
+  `operator.takeover(..., rules=)`: the channels' rules, for an app that changed them.
 
 ## [0.103.0] - 2026-12-19
 The agent works beside the person who answers.
