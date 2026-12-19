@@ -36,6 +36,8 @@ class TurnContext:
     # is recorded. And the one that ended with nobody writing, which is not asked for again.
     handoff: tuple | None = None
     came_back: str | None = None
+    # What this turn answers waited through a hold already: it is not made to wait again.
+    waited: bool = False
 
     @property
     def acted(self) -> bool:

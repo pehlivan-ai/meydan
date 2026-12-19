@@ -42,8 +42,9 @@ def hand_off(
 ) -> bool:
     """Hand the conversation to a person. `note`: what they should know, in a few words.
 
-    Inside a turn (a tool): this turn's conversation, done when the turn is recorded. False: it
-    was handed off for this already and nobody came, so the agent answers now.
+    Inside a turn (a tool): this turn's conversation, done when the turn is recorded. False: what
+    they wrote already waited (for this handoff, or for a person who gave it back), so the agent
+    answers now. Without `wait`, only the same handoff is refused.
     Outside a turn (a webhook, a sweep): give `conn`, `tables` and `conversation_id`; done in your
     transaction. False: a person has it already."""
     if conn is not None and tables is not None and conversation_id is not None:
@@ -54,7 +55,7 @@ def hand_off(
     if ctx is None:  # an eval or a test of the agent alone: it reads what it would
         log.warning("hand_off(%r) outside a turn: nothing is handed off", kind.name)
         return True
-    if ctx.came_back == kind.name:
+    if ctx.came_back == kind.name or (ctx.waited and kind.span is not None):
         return False
     asked = (kind, note.strip())
     ctx.handoff = both(ctx.handoff, asked) if ctx.handoff is not None else asked
@@ -70,7 +71,7 @@ class HandOff(BaseModel):
 
 TOLD = "A person has this from here. Tell them so in one short sentence, with no time for it."
 SILENT = "A person sees this first. What you write now is not sent."
-NOBODY = "It was handed off for this already and nobody came. Reply now, with only what you know."
+NOBODY = "They have waited for a person already. Reply now, with only what you know."
 
 
 def handoff_tool(*kinds: Handoff) -> Callable[..., HandOff]:

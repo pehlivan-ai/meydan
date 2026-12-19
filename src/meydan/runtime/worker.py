@@ -25,7 +25,7 @@ from meydan.observe.record import write_turn
 from meydan.runtime.failures import Failure, classify
 from meydan.runtime.follow_up import drop as drop_follow_up
 from meydan.runtime.follow_up import follow_up
-from meydan.runtime.handoff import WHY, came_back, place
+from meydan.runtime.handoff import WHY, came_back, place, waited
 from meydan.runtime.reach import wrote_at
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import Turn, _clock, _Part
@@ -195,6 +195,7 @@ class Worker(_Part):
             started_at = await asyncio.to_thread(conn.scalar, select(_clock()))
             ctx = TurnContext(uuid.uuid4(), key, turn.actor_id)
             ctx.came_back = back.name if back else None
+            ctx.waited = await asyncio.to_thread(waited, conn, self.t, key, since)
             await asyncio.to_thread(conversations.thinking, self.engine, key, ctx.turn_id)
             refresh = None
             if self.presence.typing:

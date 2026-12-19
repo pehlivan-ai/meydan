@@ -356,3 +356,35 @@ async def test_code_hands_off_before_the_agent_runs(world):
     await rt.work_once()
     assert agent.turns == [] and held(rt).note == "he fell"
     assert said(rt) == [("agent", "A person sees this.", "pending")]
+
+
+async def test_what_a_person_gave_back_is_not_handed_to_them_again(world):
+    """Live, 2026-12-19: a person took it, wrote, the customer wrote again, and the person gave it
+    back for the agent to answer. Eight seconds later the agent handed it off again, silently."""
+    rt, agent = world((UNSURE, "how often is it?"))
+    receive(rt, [msg("a1", "how often is it?", NOW, sender=ANNA)])
+    await rt.work_once()
+    conv = conversation(rt)
+    with rt.engine.begin() as c:
+        operator.takeover(c, rt.t, conv, "ada")
+    with rt.engine.begin() as c:
+        ada = operator.staff_actor(c, rt.t, "crm:user/7", "Ada")
+        operator.send(c, rt, conv, "Of course.", ada, taken_by="ada")
+    receive(rt, [msg("a2", "what does it cost?", datetime.now(UTC), sender=ANNA)])
+    await rt.work_once()
+    assert len(agent.turns) == 1  # Ada has it
+    with rt.engine.begin() as c:
+        operator.handback(c, rt.t, conv)
+    await rt.work_once()
+    assert agent.made == [True, False]
+    assert held(rt) is None and said(rt)[-1] == ("agent", "re: what does it cost?", "pending")
+
+
+async def test_what_waited_may_still_need_a_person_for_good(world):
+    rt, agent = world((UNSURE, ""))
+    receive(rt, [msg("a1", "hello", NOW, sender=ANNA)])
+    await rt.work_once()
+    time_is_up(rt)
+    agent.asks = [(URGENT, "a fall")]
+    await rt.work_once()
+    assert (held(rt).handoff, held(rt).until) == ("urgent", None)

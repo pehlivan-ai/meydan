@@ -127,6 +127,14 @@ def came_back(
     return HandedOff(row.handoff, row.handoff_note or "") if row else None
 
 
+def waited(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID, since: datetime) -> bool:
+    """Whether what waits now (`since`: when the first of it arrived) already waited through a hold
+    that ended: the agent's handoff, or a person who had the conversation and gave it back."""
+    h = t.operator_holds
+    ended = (h.c.conversation_id == conversation_id, h.c.until <= _clock(), h.c.until >= since)
+    return bool(conn.scalar(select(exists().where(*ended))))
+
+
 def both(a: tuple[Handoff, str], b: tuple[Handoff, str]) -> tuple[Handoff, str]:
     """Two handoffs asked in one turn are one: the longer wait, and both notes."""
     far = timedelta.max
@@ -135,4 +143,4 @@ def both(a: tuple[Handoff, str], b: tuple[Handoff, str]) -> tuple[Handoff, str]:
     return kind, AND.join(dict.fromkeys(n for n in notes if n))
 
 
-__all__ = ["AGENT", "HANDED_OFF", "HandedOff", "Handoff", "both", "came_back", "place"]
+__all__ = ["AGENT", "HANDED_OFF", "HandedOff", "Handoff", "both", "came_back", "place", "waited"]
