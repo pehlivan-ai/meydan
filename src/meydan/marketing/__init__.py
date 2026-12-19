@@ -1,16 +1,18 @@
-"""Marketing: where people came from, and the business's conversions told back to the ad networks
-that brought them (docs/marketing.md). Experimental.
+"""Marketing: where people met the business, and its conversions told back to the ad networks that
+brought them (docs/marketing.md). Experimental.
 
-What is particular to an ad network lives here, and only here. It takes its inputs from the rest
-of meydan: messages (`message.ingested`) for where someone came from, and conversions
-(`meydan.outcomes`) for what they came to. It never reads a person's own outcomes.
+What is particular to ads lives here, and what is particular to one network in its own part. It
+takes its inputs from the rest of meydan: messages (`message.ingested`) for where someone came
+from, and conversions (`meydan.outcomes`) for what they came to. It never reads a person's own
+outcomes.
 
-- `clicks`: the ad click a message carried (WhatsApp's referral: `ctwa_clid`, the ad), kept with
-  the person it came from;
-- `signals`: each conversion the app maps (`"app.trial_booked" -> "LeadSubmitted"`) goes to the
-  network with the person's latest click, once; it waits while the network is not set up, and
-  is let go once it is too old for the network to take;
-- `meta`: Meta's Conversions API for business messaging.
+- `encounters`: where someone met the business before they wrote (today the ad click a message
+  carried: WhatsApp's referral, `ctwa_clid`), kept with the person it came from;
+- `signals`: each conversion goes to the networks that take it, with the person's latest click
+  there, once; it waits while a network is not set up, and is let go once too old for it;
+- `networks`: what a network answers (its events' names, its limits, what it needs), so that an app
+  can bring its own;
+- `meta`: Meta's, the Conversions API for business messaging.
 """
 
 from dataclasses import dataclass
@@ -37,18 +39,18 @@ SIGNAL_STATES = ("sent", "skipped", "expired", "failed")
 
 @dataclass(frozen=True)
 class MarketingTables:
-    clicks: Table
+    encounters: Table
     signals: Table
 
 
 def define_tables(
     metadata: MetaData, *, prefix: str = "meydan_", name: str = "marketing"
 ) -> MarketingTables:
-    """`<name>_clicks` and `<name>_signals`, on the app's metadata; the app's migrations create
+    """`<name>_encounters` and `<name>_signals`, on the app's metadata; the app's migrations create
     them. They refer to meydan's runtime tables (inbox, identities, actors), which carry `prefix`.
     Both are about people (a click id is one person's), so neither leaves the system."""
-    clicks = Table(
-        f"{name}_clicks",
+    encounters = Table(
+        f"{name}_encounters",
         metadata,
         Column("id", UUID(as_uuid=True), primary_key=True, default=uuid7),
         Column(
@@ -63,9 +65,9 @@ def define_tables(
         ),  # fmt: skip
         Column("actor_id", UUID(as_uuid=True), ForeignKey(f"{prefix}actors.id")),  # as settled then
         Column("channel", Text, nullable=False),
+        Column("kind", Text, nullable=False),  # "ad", "post"
         Column("network", Text, nullable=False),  # "meta"
         Column("click_id", Text),  # Meta: ctwa_clid; none for a post or a click without one
-        Column("source_type", Text),  # "ad", "post"
         Column("source_id", Text),  # the ad's id when it was an ad
         Column("source_url", Text),
         Column("headline", Text),
@@ -73,7 +75,7 @@ def define_tables(
         Column("at", DateTime(timezone=True), nullable=False),  # when the message was sent
         Column("created_at", DateTime(timezone=True), server_default=func.now(), nullable=False),
     )
-    Index(f"ix_{name}_clicks_actor", clicks.c.actor_id, clicks.c.at)
+    Index(f"ix_{name}_encounters_actor", encounters.c.actor_id, encounters.c.at)
     signals = Table(
         f"{name}_signals",
         metadata,
@@ -91,19 +93,26 @@ def define_tables(
             "state IN (" + ", ".join(repr(s) for s in SIGNAL_STATES) + ")", name="state"
         ),
     )
-    data.classify((clicks, signals), data.personal())
-    return MarketingTables(clicks, signals)
+    data.classify((encounters, signals), data.personal())
+    return MarketingTables(encounters, signals)
 
 
-from meydan.marketing.clicks import Click, Clicks, whatsapp_referral  # noqa: E402
-from meydan.marketing.meta import MetaConversions, SignalError  # noqa: E402
+from meydan.marketing.encounters import (  # noqa: E402
+    Encounter,
+    Encounters,
+    whatsapp_referral,
+)
+from meydan.marketing.meta import MetaConversions  # noqa: E402
+from meydan.marketing.networks import Network, Signal, SignalError  # noqa: E402
 from meydan.marketing.signals import Signals  # noqa: E402
 
 __all__ = [
-    "Click",
-    "Clicks",
+    "Encounter",
+    "Encounters",
     "MarketingTables",
     "MetaConversions",
+    "Network",
+    "Signal",
     "SignalError",
     "Signals",
     "define_tables",

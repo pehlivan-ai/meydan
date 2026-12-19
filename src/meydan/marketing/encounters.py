@@ -1,9 +1,15 @@
-"""Clicks: the ad a person came from, as their message carried it (meydan.marketing).
+"""Encounters: where a person met the business before they wrote (meydan.marketing).
 
-A message that starts from an ad carries where it came from: on WhatsApp, the message's
-`referral` (Meta: "Click-to-WhatsApp ads"), with the click's id (`ctwa_clid`), the ad's id and
-its headline. Meta asks the business to keep the click id with the conversation and send it back
-with a conversion; this keeps it with the person, once per message, from `message.ingested`.
+Someone sees an ad, visits a website, is told by a friend: it happens outside the app, and most of
+them never write. When one does, what their message carries ties that encounter to them, by proof
+and never by likeness. Kept as it was, with its time: which encounter led to an outcome is a reading
+made later, so a change of mind loses nothing.
+
+The first kind is the ad click. A message that starts from an ad carries where it came from: on
+WhatsApp, the message's `referral` (Meta: "Click-to-WhatsApp ads"), with the click's id
+(`ctwa_clid`), the ad's id and its headline. Meta asks the business to keep the click id with the
+conversation and send it back with a conversion; this keeps it with the person, once per message,
+from `message.ingested`.
 """
 
 import asyncio
@@ -26,12 +32,12 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True)
-class Click:
-    """Where a message came from, as the channel told it."""
+class Encounter:
+    """One encounter, as the channel told it."""
 
+    kind: str  # "ad", "post"
     network: str  # "meta"
     click_id: str | None  # Meta: ctwa_clid
-    source_type: str | None = None  # "ad", "post"
     source_id: str | None = None
     source_url: str | None = None
     headline: str | None = None
@@ -40,15 +46,15 @@ class Click:
 
 @dataclass(frozen=True)
 class Kept:
-    """A click as it was kept, with whom it came from."""
+    """An encounter as it was kept, with whose it is."""
 
     id: uuid.UUID
     actor_id: uuid.UUID | None
-    click: Click
+    encounter: Encounter
     at: datetime
 
 
-def whatsapp_referral(payload: Mapping[str, Any] | None) -> Click | None:
+def whatsapp_referral(payload: Mapping[str, Any] | None) -> Encounter | None:
     """A WhatsApp Cloud API message's `referral` (Meta's webhook reference: messages, referral),
     or None when it came from nowhere in particular."""
     ref = (payload or {}).get("referral")
@@ -59,10 +65,10 @@ def whatsapp_referral(payload: Mapping[str, Any] | None) -> Click | None:
         v = ref.get(key)
         return str(v) if v not in (None, "") else None
 
-    return Click(
+    return Encounter(
+        kind=text("source_type") or "ad",
         network="meta",
         click_id=text("ctwa_clid"),
-        source_type=text("source_type"),
         source_id=text("source_id"),
         source_url=text("source_url"),
         headline=text("headline"),
@@ -70,12 +76,12 @@ def whatsapp_referral(payload: Mapping[str, Any] | None) -> Click | None:
     )
 
 
-Parser = Callable[[Mapping[str, Any] | None], Click | None]
+Parser = Callable[[Mapping[str, Any] | None], Encounter | None]
 
 
-class Clicks:
-    """Keeps the clicks messages carry: `Runtime(..., subscribers=clicks.subscribers())`.
-    `parsers`: a channel's name and how to read a click from its message (WhatsApp's built in)."""
+class Encounters:
+    """Keeps the encounters messages carry: `Runtime(..., subscribers=encounters.subscribers())`.
+    `parsers`: a channel's name and how to read one from its message (WhatsApp's built in)."""
 
     def __init__(
         self,
@@ -84,9 +90,9 @@ class Clicks:
         tables: "MarketingTables",
         *,
         parsers: Mapping[str, Parser] | None = None,
-        name: str = "marketing.clicks",
+        name: str = "marketing.clicks",  # as first released: a subscription keeps its name
     ):
-        self.engine, self.rt, self.t = engine, runtime, tables.clicks
+        self.engine, self.rt, self.t = engine, runtime, tables.encounters
         self.parsers = dict(parsers) if parsers is not None else {"whatsapp": whatsapp_referral}
         self.name = name
 
@@ -97,7 +103,7 @@ class Clicks:
         await asyncio.to_thread(self.keep, fact.subject_id)
 
     def keep(self, inbox_id: uuid.UUID | None) -> Kept | None:
-        """The click one received message carried, kept once (None: it carried none)."""
+        """The encounter one received message carried, kept once (None: it carried none)."""
         if inbox_id is None:
             return None
         i = self.rt.inbox
@@ -107,8 +113,8 @@ class Clicks:
                 .where(i.c.id == inbox_id)
             ).one_or_none()  # fmt: skip
             parse = self.parsers.get(m.channel) if m else None
-            click = parse(m.payload) if parse else None
-            if m is None or click is None:
+            met = parse(m.payload) if parse else None
+            if m is None or met is None:
                 return None
             actor = identity.owner(conn, self.rt, m.sender_identity_id)
             row = conn.execute(
@@ -118,28 +124,28 @@ class Clicks:
                     identity_id=m.sender_identity_id,
                     actor_id=actor,
                     channel=m.channel,
-                    network=click.network,
-                    click_id=click.click_id,
-                    source_type=click.source_type,
-                    source_id=click.source_id,
-                    source_url=click.source_url,
-                    headline=click.headline,
-                    body=click.body,
+                    kind=met.kind,
+                    network=met.network,
+                    click_id=met.click_id,
+                    source_id=met.source_id,
+                    source_url=met.source_url,
+                    headline=met.headline,
+                    body=met.body,
                     at=m.sent_at,
                 )  # fmt: skip
                 .on_conflict_do_nothing(index_elements=[self.t.c.inbox_id])
                 .returning(self.t.c.id)
             ).one_or_none()
-            return Kept(row.id, actor, click, m.sent_at) if row else None
+            return Kept(row.id, actor, met, m.sent_at) if row else None
 
-    def last(
+    def last_click(
         self,
         conn: Connection,
         actor_id: uuid.UUID,
         *,
         before: datetime,
         within: timedelta | None = None,
-        network: str = "meta",
+        network: str,
     ) -> Kept | None:
         """The person's latest click with a click id on this network before `before` (a conversion
         goes back with the click that led to it); with `within`, no older than that."""
@@ -158,9 +164,8 @@ class Clicks:
         ).one_or_none()
         if row is None:
             return None
-        click = Click(
-            network=row.network, click_id=row.click_id, source_type=row.source_type,
-            source_id=row.source_id, source_url=row.source_url, headline=row.headline,
-            body=row.body,
+        met = Encounter(
+            kind=row.kind, network=row.network, click_id=row.click_id, source_id=row.source_id,
+            source_url=row.source_url, headline=row.headline, body=row.body,
         )  # fmt: skip
-        return Kept(row.id, row.actor_id, click, row.at)
+        return Kept(row.id, row.actor_id, met, row.at)
