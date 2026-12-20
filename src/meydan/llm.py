@@ -24,24 +24,30 @@ Every model gets the same resilience stack, outermost first:
    capped per attempt and overall.
 4. Timeouts on connect/read/write/pool.
 
+How much a model thinks before it answers is one setting for all of them (`LLMSettings.thinking`):
+each provider below says it in its own words. docs/llm.md.
+
 Requires the `llm` extra: `uv add "meydan[llm]"`.
 """
 
 from functools import cached_property
+from typing import Annotated, Literal
 
 import httpx
 from openai import AsyncOpenAI
-from pydantic import AliasChoices, Field, SecretStr
+from pydantic import AliasChoices, BeforeValidator, Field, SecretStr
 from pydantic_ai import ConcurrencyLimitedModel, ConcurrencyLimiter
 from pydantic_ai.models import Model
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.google import GoogleModel
-from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.models.openai import OpenAIChatModel, OpenAIChatModelSettings
 from pydantic_ai.models.openrouter import OpenRouterModel, OpenRouterModelSettings
+from pydantic_ai.profiles.openai import OpenAIModelProfile
 from pydantic_ai.providers.google_cloud import GoogleCloudProvider
 from pydantic_ai.providers.openai import OpenAIProvider
 from pydantic_ai.providers.openrouter import OpenRouterProvider
 from pydantic_ai.retries import AsyncTenacityTransport, RetryConfig, wait_retry_after
+from pydantic_ai.settings import ModelSettings
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from tenacity import (
     retry_if_exception,
@@ -52,6 +58,26 @@ from tenacity import (
 
 RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
+
+# The open models on Vertex AI that take `reasoning_effort`. Write one here only after you see it
+# think on Vertex: Pydantic AI drops `thinking` without a word for a name it doesn't know, and some
+# models there accept the parameter and don't think (deepseek-v4.1-flash-maas, 2026-12-19).
+VERTEX_OPENAI_THINKS = frozenset({"deepseek-ai/deepseek-v4.1-flash-1017-maas"})
+
+
+def _off_in_words(value: object) -> object:
+    """An environment variable is text: `none` and `false` are off, empty is not set."""
+    if isinstance(value, str):
+        return {"none": False, "false": False, "": None}.get(value.lower(), value)
+    return value
+
+
+# Only the levels that every provider is told the same: `True`, "minimal" and "xhigh" become another
+# level on some of them.
+Thinking = Annotated[
+    Literal[False, "low", "medium", "high", "max"] | None,
+    BeforeValidator(_off_in_words),
+]
 
 
 class GoogleAuth(httpx.Auth):
@@ -116,6 +142,10 @@ class LLMSettings(BaseSettings):
         "allow_fallbacks": True,
     }
     gcp_project: str | None = None  # for vertex: and vertex-openai: specs
+    # How much every model here thinks before it answers; False is not at all. None asks for
+    # nothing, and then each provider does what it does by itself (the same model thinks on one and
+    # not on another). An agent's own `model_settings` win over it.
+    thinking: Thinking = None
 
 
 def parse_spec(spec: str) -> tuple[str, str, str | None]:
@@ -161,6 +191,27 @@ def retrying_transport(
     )
 
 
+# What Pydantic AI has to know to pass `thinking` on as `reasoning_effort`, "none" and "max" too.
+VERTEX_OPENAI_THINKING = OpenAIModelProfile(
+    supports_thinking=True,
+    openai_supports_reasoning_effort_none=True,
+    openai_chat_supports_max_reasoning_effort=True,
+)
+
+
+def _takes_thinking(model: Model) -> bool:
+    return bool(
+        model.profile.get("supports_thinking") or model.profile.get("thinking_always_enabled")
+    )
+
+
+def _cannot_think(spec: str, thinking: object) -> str:
+    return (
+        f"thinking={thinking!r} would not reach {spec}: the model isn't known to take it. "
+        "Choose a model that does, or leave `thinking` out (docs/llm.md)."
+    )
+
+
 class LLM:
     """Builds resilient models from specs. Create one per process and reuse it: it owns the
     shared HTTP client and the per-provider concurrency limiters."""
@@ -194,6 +245,10 @@ class LLM:
             )
         return self._limiters[provider]
 
+    @property
+    def _thinking(self) -> ModelSettings:
+        return {} if self.settings.thinking is None else {"thinking": self.settings.thinking}
+
     def _openrouter(self, name: str) -> Model:
         key = self.settings.openrouter_api_key
         if key is None or not key.get_secret_value():
@@ -208,7 +263,9 @@ class LLM:
         return OpenRouterModel(
             name,
             provider=OpenRouterProvider(openai_client=client),
-            settings=OpenRouterModelSettings(openrouter_provider=self.settings.openrouter_provider),
+            settings=OpenRouterModelSettings(
+                openrouter_provider=self.settings.openrouter_provider, **self._thinking
+            ),
         )
 
     def _vertex(self, name: str, location: str | None) -> Model:
@@ -219,20 +276,33 @@ class LLM:
             location=location or "global",
             http_client=self.http_client,
         )
-        return GoogleModel(name, provider=provider)
+        model = GoogleModel(name, provider=provider, settings=self._thinking)
+        # False needs nothing from a model that doesn't think.
+        if self.settings.thinking and not _takes_thinking(model):
+            raise ValueError(_cannot_think(f"vertex:{name}", self.settings.thinking))
+        return model
 
     def _vertex_openai(self, name: str, location: str | None) -> Model:
         if not self.settings.gcp_project:
             raise RuntimeError("MEYDAN_LLM_GCP_PROJECT is not set (needed for vertex-openai:).")
         if "/" not in name:
             raise ValueError(f"vertex-openai: needs '<publisher>/<model>', got {name!r}.")
+        thinks = name in VERTEX_OPENAI_THINKS
+        # False as well: a model that isn't known to take it could go on thinking.
+        if self.settings.thinking is not None and not thinks:
+            raise ValueError(_cannot_think(f"vertex-openai:{name}", self.settings.thinking))
         client = AsyncOpenAI(
             base_url=vertex_openai_url(self.settings.gcp_project, location or "global"),
             api_key="google-default-credentials",  # replaced per request by GoogleAuth
             http_client=self.google_http_client,
             max_retries=0,  # retries live in the transport, not here as well
         )
-        return OpenAIChatModel(name, provider=OpenAIProvider(openai_client=client))
+        return OpenAIChatModel(
+            name,
+            provider=OpenAIProvider(openai_client=client),
+            profile=VERTEX_OPENAI_THINKING if thinks else None,
+            settings=OpenAIChatModelSettings(**self._thinking),
+        )
 
     def model(self, spec: str) -> Model:
         """One spec, with concurrency limiting and HTTP retries (no fallback)."""

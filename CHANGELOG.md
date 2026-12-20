@@ -6,6 +6,19 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.104.0] - 2026-12-19
+How much a model thinks, said once.
+
+### Added
+- `LLMSettings.thinking` (`MEYDAN_LLM_THINKING`): `False`, `"low"`, `"medium"`, `"high"` or `"max"`,
+  for the model and its fallbacks, on every provider. An agent's own `model_settings` win over it.
+  Not set, nothing changes. docs/llm.md.
+- docs/llm.md: how to choose a provider, and what to look at when you go between two.
+### Fixed
+- `vertex-openai:`: `thinking` was dropped without a word. It now reaches
+  `deepseek-ai/deepseek-v4.1-flash-1017-maas`, also from an agent's `model_settings`. A model that
+  isn't known to take the setting is refused when it is built.
+
 ## [0.103.1] - 2026-12-19
 What the agent gave up on is answered once the team gives the conversation back.
 ### Fixed

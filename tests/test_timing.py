@@ -76,7 +76,10 @@ def by_last_line(asked: list[Moment] | None = None):
         if last.text == "thanks":
             return wait("nothing", "a thanks")
         if last.text == "I'll look tonight":
-            return wait("named_time", "they named a time", moment.now.replace(hour=20, minute=0))
+            # The next 20:00: this test also runs in the evening, when today's has passed.
+            tonight = moment.now.replace(hour=20, minute=0)
+            late = tonight <= moment.now + timedelta(minutes=1)
+            return wait("named_time", "they named a time", tonight + timedelta(days=late))
         return wait("in_pieces", "mid-sentence")
 
     return decide
