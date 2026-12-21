@@ -30,6 +30,7 @@ from meydan.conversations import reader as reader_of
 from meydan.live import Presence
 from meydan.observe import query
 from meydan.observe.query import NEED_TO_KNOW, ConversationRow
+from meydan.runtime import review
 from meydan.visibility import Visibility
 
 READ = ("ops", "conversations:read:all")
@@ -48,6 +49,7 @@ PARTS = {
     "takeover": "takeover",  # POST /conversations/{id}/takeover
     "handback": "handback",  # POST /conversations/{id}/handback
     "messages": "message",  # POST /conversations/{id}/messages
+    "review": "decide",  # POST /conversations/{id}/review
 }
 
 
@@ -78,6 +80,16 @@ class MessageRequest(BaseModel):
     # The last line they saw ("in:<id>" / "out:<id>"): if someone answered after it, 409
     # answered_meanwhile and nothing is sent. Leave it out to send anyway.
     seen: str | None = Field(default=None, max_length=80)
+
+
+class Choice(BaseModel):
+    line: str | None = Field(default=None, max_length=80)  # a waiting one ("out:<id>")
+    text: str | None = Field(default=None, max_length=4096)  # in place of its words, or a new one
+
+
+class ReviewRequest(BaseModel):
+    messages: list[Choice] = Field(max_length=20)  # what goes, in this order; the rest doesn't
+    name: str | None = Field(default=None, max_length=255)
 
 
 class PresenceRequest(BaseModel):
@@ -289,6 +301,27 @@ def routes(
             }) from e  # fmt: skip
         except ValueError as e:  # `seen` isn't a line of this conversation
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from e
+
+    @router.post("/conversations/{conversation_id}/review", status_code=204)
+    async def decide(person: writes, conversation_id: uuid.UUID, body: ReviewRequest) -> None:
+        """The agent's reply that waits for the team (meydan.runtime.review): what of it goes. 409:
+        nothing waits any more, or not what they decided on; read the conversation again."""
+
+        def choose(conn):
+            exists_or_404(conn, conversation_id)
+            by = (
+                operator.staff_actor(conn, t, person.on_behalf_of, body.name)
+                if person.on_behalf_of
+                else person.actor_id
+            )
+            review.decide(conn, runtime, conversation_id,
+                          [review.Chosen(m.line, m.text) for m in body.messages], by)  # fmt: skip
+            audited(conn, person, "operator:review", conversation_id)
+
+        try:
+            await run_in_threadpool(tx, choose)
+        except review.NothingWaitsError as e:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
 
     served = {PARTS[part] for part in chosen}
     router.routes = [r for r in router.routes if getattr(r, "name", None) in served]

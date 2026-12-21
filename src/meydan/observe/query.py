@@ -516,6 +516,9 @@ class Line(BaseModel):
     # Ours only: pending | held | sent | delivered | read | failed | dead (receipts win over the
     # send status: a read message was delivered).
     status: str | None = None
+    # What a `held` one waits for: "review" (someone on the team, meydan.runtime.review), "window"
+    # (the reply window); None: its template's review.
+    wait: str | None = None
     # A template we sent: its name, its body filled with this message's parameters (`text`), and
     # its buttons. An authentication template (a one-time code) shows no words at all.
     template: str | None = None
@@ -615,6 +618,7 @@ def conversation(
             o.c.author,
             o.c.author_actor_id,
             o.c.status,
+            o.c.wait,
             o.c.delivered_at,
             o.c.read_at,
             o.c.channel_message_id,
@@ -640,6 +644,7 @@ def conversation(
             author=r.author,
             author_id=r.author_actor_id,
             status=_delivery(r),
+            wait=r.wait if r.status == "held" else None,
             **(_said(r.message or {}, words) | _parts(r.message or {}, head.channel)),
         )
         for r in outs

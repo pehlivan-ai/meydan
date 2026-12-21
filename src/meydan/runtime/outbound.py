@@ -30,7 +30,7 @@ def backoff(attempt: int, min_wait_s: float = 0) -> float:
 
 
 AUTHORS = ("agent", "staff", "system")
-WAITS = (None, "window")  # what a held message may wait for besides its template
+WAITS = (None, "window", "review")  # what a held message may wait for besides its template
 # How long a channel's id for an uploaded file is used (WhatsApp keeps uploads 30 days).
 UPLOAD_TTL = timedelta(days=29)
 
@@ -142,7 +142,10 @@ class Outbox(_Part):
         out of the line, and go when the person next writes (`release_window`, run as each new
         message is stored), e.g. after a template that asks them to answer. Inside the window they
         go at once. `not_after`: past it they are not sent at all (cancelled), whatever they wait
-        for (the window, a template in review)."""
+        for (the window, a template in review).
+
+        `wait="review"`: held for someone on the team who is in the conversation
+        (meydan.runtime.review)."""
         if not messages:
             return None
         if wait not in WAITS:
@@ -151,6 +154,8 @@ class Outbox(_Part):
             "channel": channel, "conversation_id": conversation_id,
             "recipient_identity_id": recipient_identity_id,
         })  # fmt: skip
+        why = {"window": "waiting for the reply window", "review": "waiting for the team"}.get(wait)
+        waiting = waiting or wait == "review"
         if author not in AUTHORS:
             raise ValueError(f"author must be one of {AUTHORS}")
         if (author == "staff") != (author_actor_id is not None):
@@ -179,7 +184,7 @@ class Outbox(_Part):
                     "next_attempt_at": (start_at + offset) if start_at else _clock() + offset,
                     "not_after": not_after,
                     **({"status": "held", "wait": wait,
-                        "last_error": "waiting for the reply window"} if waiting else {}),
+                        "last_error": why} if waiting else {}),
                 }
             )  # fmt: skip
         o = self.t.outbox

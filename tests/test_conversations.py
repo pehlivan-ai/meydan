@@ -238,6 +238,6 @@ async def test_an_app_serves_only_the_operator_parts_it_names(db):
         "/conversations/{conversation_id}/takeover",
         "/conversations/{conversation_id}/handback",
     }
-    assert len(operator_routes(auth, rt).routes) == 9  # all of them
+    assert len(operator_routes(auth, rt).routes) == 10  # all of them
     with pytest.raises(ValueError, match="no part named"):
         operator_routes(auth, rt, serve={"desk", "dsk"})

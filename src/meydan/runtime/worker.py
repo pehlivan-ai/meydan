@@ -27,6 +27,7 @@ from meydan.runtime.follow_up import drop as drop_follow_up
 from meydan.runtime.follow_up import follow_up
 from meydan.runtime.handoff import WHY, came_back, place, waited
 from meydan.runtime.reach import wrote_at
+from meydan.runtime.review import REVIEW, someone_is_here, waits
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import Turn, _clock, _Part
 
@@ -236,6 +237,8 @@ class Worker(_Part):
                 if refresh is not None:
                     refresh.cancel()
 
+            held = someone_is_here(self.rt, key)  # they see it first (meydan.runtime.review)
+
             def commit() -> bool:
                 # Taken over while the agent was thinking: its reply does not go out, and the
                 # messages wait for after the handback (checked in the reply's own transaction).
@@ -269,6 +272,7 @@ class Worker(_Part):
                     messages=replies,
                     turn_id=ctx.turn_id,
                     author="agent",  # the turn's own reply
+                    wait=REVIEW if held else None,
                 )
                 self._mark_processed(conn, ids)
                 if ctx.handoff is not None and not place(conn, self.t, key, *ctx.handoff):
@@ -302,8 +306,16 @@ class Worker(_Part):
         o, tu = self.t.outbox, self.t.turns
         superseded = conn.execute(
             update(o)
-            .where(o.c.conversation_id == key, o.c.status == "pending", o.c.author == "agent")
-            .values(status="superseded", last_error="the person wrote again before it was sent")
+            .where(
+                o.c.conversation_id == key,
+                or_(o.c.status == "pending", waits(self.t)),
+                o.c.author == "agent",
+            )
+            .values(
+                status="superseded",
+                wait=None,
+                last_error="the person wrote again before it was sent",
+            )
             .returning(o.c.id, o.c.conversation_id, o.c.status)
         ).all()
         went = conn.execute(
@@ -392,6 +404,8 @@ class Worker(_Part):
                 await asyncio.to_thread(self._follow_up_failed, turn, ctx, started_at, e)
                 return 0
 
+            held = someone_is_here(self.rt, key)
+
             def commit() -> bool:
                 if _taken_over(conn, self.t, key):
                     trans.rollback()
@@ -408,6 +422,7 @@ class Worker(_Part):
                         conn, channel=turn.channel, conversation_id=key, from_number=turn.to,
                         to=turn.sender.value, recipient_identity_id=turn.sender_identity_id,
                         messages=replies, turn_id=ctx.turn_id, author="agent",
+                        wait=REVIEW if held else None,
                     )  # fmt: skip
                 if ctx.look_again is not None:  # it stayed quiet and said when to look again
                     follow_up(conn, self.t, key, *ctx.look_again)
