@@ -175,6 +175,12 @@ async def test_http_what_waits_is_shown_and_decided_once(w):
     app.include_router(observe_routes(auth), prefix="/observe")
     lines = client.get(f"/observe/conversations/{w.conv}", headers=head(reader)).json()["lines"]
     assert [(x["status"], x["wait"]) for x in lines] == [(None, None)] + [("held", "review")] * 2
+    assert not any(x["pending"] for x in lines)
+    [row] = client.get("/operator/conversations", headers=head(reader)).json()
+    assert (row["last_text"], row["review"]) == ("hello", True)  # nobody was told the draft
+    receive(w.rt, [msg("a2", "still there?", NOW, sender=ANNA)])
+    lines = client.get(f"/observe/conversations/{w.conv}", headers=head(reader)).json()["lines"]
+    assert [x["pending"] for x in lines if x["direction"] == "in"] == [False, True]
     body = {"messages": [{"line": f"out:{w.rows()[0].id}"}], "name": "Ada"}
     assert client.post(path, json=body, headers=head(reader)).status_code == 403
     assert client.post(path, json=body, headers=head(writer)).status_code == 204

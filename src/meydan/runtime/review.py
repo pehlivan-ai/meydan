@@ -107,7 +107,7 @@ def decide(
     kept = [of[m.line] for m in messages if m.line is not None and m.text is None]
     if len(kept) == len(messages) and kept == [r for r in rows if r in kept]:
         _cancel(conn, t, [r.id for r in rows if r not in kept])
-        _release(conn, runtime, kept)
+        _release(conn, runtime, kept, chosen=True)
         return len(kept)
     out = []
     for m in messages:
@@ -172,8 +172,9 @@ def _lock(conn: Connection, t: RuntimeTables, key: uuid.UUID) -> list:
     )
 
 
-def _release(conn: Connection, runtime: "Runtime", rows: Sequence) -> None:
-    """Now, paced as if queued now."""
+def _release(conn: Connection, runtime: "Runtime", rows: Sequence, *, chosen: bool = False) -> None:
+    """Now, paced as if queued now. `chosen`: by a person, who saw the conversation: it goes also
+    when the other side wrote a moment ago (an agent's reply waits for the next turn then)."""
     t, o, gap = runtime.t, runtime.t.outbox, timedelta()
     for n, r in enumerate(rows):
         if n:
@@ -182,7 +183,7 @@ def _release(conn: Connection, runtime: "Runtime", rows: Sequence) -> None:
         went = conn.execute(
             update(o).where(o.c.id == r.id)
             .values(status="pending", wait=None, last_error=None, next_attempt_at=_clock() + gap,
-                    updated_at=func.now())
+                    updated_at=func.now(), **({"created_at": _clock()} if chosen else {}))
             .returning(o.c.id, o.c.conversation_id, o.c.status)
         ).all()  # fmt: skip
         conversations.statuses(conn, t, went)
