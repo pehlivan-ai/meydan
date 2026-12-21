@@ -342,7 +342,7 @@ def takeover(
             o.c.author == "agent",
             or_(o.c.status == "pending", waits(t)),
         )
-        .values(status="cancelled", wait=None, last_error="taken over by a person", updated_at=now)
+        .values(status="cancelled", last_error="taken over by a person", updated_at=now)
         .returning(o.c.id, o.c.conversation_id, o.c.status)
     ).all()
     conversations.statuses(conn, t, cancelled)

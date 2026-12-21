@@ -6,7 +6,8 @@ leave (or stop doing anything) while it waits: it goes then, so a page left open
 waiting. `Runtime(review=Review())` turns it on. docs/review.md.
 
 A reply that waits is a `held` message with `wait="review"` (no message of its own kind, no new
-column): the person writes again and it is taken over by the next turn, a takeover cancels it.
+column): the person writes again and it is taken over by the next turn, a takeover cancels it. One
+that never went keeps its `wait`, so a console can tell a draft from a reply that failed.
 """
 
 import asyncio
@@ -193,7 +194,7 @@ def _cancel(conn: Connection, t: RuntimeTables, ids: Sequence[uuid.UUID]) -> Non
     o = t.outbox
     gone = conn.execute(
         update(o).where(o.c.id.in_(ids))
-        .values(status="cancelled", wait=None, last_error="not chosen by the team",
+        .values(status="cancelled", last_error="not chosen by the team",
                 updated_at=func.now())
         .returning(o.c.id, o.c.conversation_id, o.c.status)
     ).all()  # fmt: skip

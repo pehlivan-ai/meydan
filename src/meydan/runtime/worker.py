@@ -313,7 +313,6 @@ class Worker(_Part):
             )
             .values(
                 status="superseded",
-                wait=None,
                 last_error="the person wrote again before it was sent",
             )
             .returning(o.c.id, o.c.conversation_id, o.c.status)
