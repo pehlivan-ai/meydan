@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from meydan.auth.core import Principal
 from meydan.channels.base import seen_kind
 from meydan.observe.engagement import SEEN_BIAS, engagement
+from meydan.runtime.review import REVIEW, waits
 from meydan.runtime.tables import RuntimeTables
 from meydan.visibility import Rule, Visibility, mask
 
@@ -156,6 +157,9 @@ class ConversationRow(BaseModel):
     last_direction: str | None = None  # "in" | "out"
     last_author: str | None = None  # person | agent | staff | system
     last_text: str | None = None
+    # The agent's reply waits for someone on the team (meydan.runtime.review). A draft isn't the
+    # last message: nobody was told it.
+    review: bool = False
 
 
 def _peer(t: RuntimeTables):
@@ -400,11 +404,14 @@ def _with_last_messages(
         r.conversation_id: r
         for r in conn.execute(
             select(o.c.conversation_id, o.c.created_at.label("at"), o.c.message, o.c.author)
-            .where(o.c.conversation_id.in_(ids))
+            .where(o.c.conversation_id.in_(ids), o.c.wait.is_distinct_from(REVIEW))
             .ext(distinct_on(o.c.conversation_id))
             .order_by(o.c.conversation_id, o.c.created_at.desc(), o.c.id.desc())
         )
     }
+    drafts = set(
+        conn.scalars(select(o.c.conversation_id).where(o.c.conversation_id.in_(ids), waits(t)))
+    )
     own = {row.conversation_id for row in conn.execute(_own_conversations(t, who.actor_id))}
     reads_others = visibility.sees(who, "message_text")
     out, shown_others = [], False
@@ -422,6 +429,7 @@ def _with_last_messages(
             "last_direction": "in" if inbound else "out",
             "last_author": "person" if inbound else b.author,
             "last_text": text_ if visible else None,
+            "review": row.id in drafts,
         }))  # fmt: skip
     if shown_others:
         _audit(conn, t, who, visibility.message_text, "read:messages")
@@ -516,6 +524,10 @@ class Line(BaseModel):
     # Ours only: pending | held | sent | delivered | read | failed | dead (receipts win over the
     # send status: a read message was delivered).
     status: str | None = None
+    # What a `held` one waits for: "review" (someone on the team, meydan.runtime.review), "window"
+    # (the reply window); None: its template's review. "review" on a cancelled or superseded one: a
+    # draft the team never let go.
+    wait: str | None = None
     # A template we sent: its name, its body filled with this message's parameters (`text`), and
     # its buttons. An authentication template (a one-time code) shows no words at all.
     template: str | None = None
@@ -531,6 +543,9 @@ class Line(BaseModel):
     choices: ChoicesPart | None = None
     contact: ContactPart | None = None
     link: LinkPart | None = None
+    # Theirs: nobody (a turn, a person on the team) has taken it yet. False with nothing after it:
+    # the agent had nothing to say.
+    pending: bool = False
     # Theirs: the message of ours it answers ("out:<id>"), and whether they tapped an option.
     reply_to: str | None = None
     tapped: bool = False
@@ -615,6 +630,7 @@ def conversation(
             o.c.author,
             o.c.author_actor_id,
             o.c.status,
+            o.c.wait,
             o.c.delivered_at,
             o.c.read_at,
             o.c.channel_message_id,
@@ -627,6 +643,7 @@ def conversation(
     lines = [
         Line(id=f"in:{r.id}", at=r.received_at, direction="in", text=r.text, turn_id=None,
              author="person", reply_to=ours.get(r.reply_to) if r.reply_to else None,
+             pending=r.processed_at is None,
              **_theirs(r.kind, r.payload, r.media))
         for r in ins
     ]  # fmt: skip
@@ -640,6 +657,7 @@ def conversation(
             author=r.author,
             author_id=r.author_actor_id,
             status=_delivery(r),
+            wait=r.wait,
             **(_said(r.message or {}, words) | _parts(r.message or {}, head.channel)),
         )
         for r in outs

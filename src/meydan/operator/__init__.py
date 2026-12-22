@@ -29,7 +29,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import Connection, func, select, update
+from sqlalchemy import Connection, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from meydan import conversations
@@ -39,6 +39,7 @@ from meydan.runtime import identity
 from meydan.runtime.follow_up import drop as drop_follow_up
 from meydan.runtime.handoff import AGENT, WHY
 from meydan.runtime.reach import wrote_at
+from meydan.runtime.review import waits
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.waiting import given_up_unanswered
 
@@ -106,6 +107,7 @@ def answered_since(
             o.c.id != line_id,
             o.c.author.in_(("agent", "staff")),
             o.c.status.not_in(GONE),
+            ~waits(t),  # the agent's, not sent: it waits for the team
         )
         .order_by(o.c.created_at)
         .limit(1)
@@ -336,7 +338,9 @@ def takeover(
     cancelled = conn.execute(
         update(o)
         .where(
-            o.c.conversation_id == conversation_id, o.c.status == "pending", o.c.author == "agent"
+            o.c.conversation_id == conversation_id,
+            o.c.author == "agent",
+            or_(o.c.status == "pending", waits(t)),
         )
         .values(status="cancelled", last_error="taken over by a person", updated_at=now)
         .returning(o.c.id, o.c.conversation_id, o.c.status)

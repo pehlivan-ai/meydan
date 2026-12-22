@@ -6,6 +6,19 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.105.0] - 2026-12-22
+The agent waits for the person who is there.
+
+### Added
+- `meydan.runtime.review` (experimental): `Runtime(review=Review(...))`. While someone of the team is
+  in a conversation (presence), the agent's reply is held (`status="held"`, `wait="review"`). They
+  choose what goes, `POST /operator/conversations/{id}/review`, with the agent's words, their own,
+  or new ones. It goes by itself when nobody is there any more, or after `at_most`. docs/review.md.
+- `Line.wait`, and `Line.pending` on their messages: nobody took it yet.
+- `ConversationRow.review`: a reply waits for the team. Its draft isn't the row's last message.
+### Fixed
+- Writing as yourself is not stopped by a reply that never went (`seen`).
+
 ## [0.104.0] - 2026-12-19
 How much a model thinks, said once.
 

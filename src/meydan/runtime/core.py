@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from meydan.bus import Subscriber
     from meydan.media import MediaStore
     from meydan.runtime.expect import Expectations
+    from meydan.runtime.review import Review
     from meydan.timing import Timing
 from meydan.runtime.inbound import Receiver, Replied, replied_to
 from meydan.runtime.outbound import Outbox, backoff
@@ -97,6 +98,7 @@ class Runtime:
         media_store: "MediaStore | None" = None,
         subscribers: "Sequence[Subscriber]" = (),
         timing: "Timing | None" = None,
+        review: "Review | None" = None,
     ):
         self.engine = engine
         self.t = tables
@@ -115,6 +117,8 @@ class Runtime:
                 max_wait_s=max(self.cfg.max_wait_s, timing.most.total_seconds()),
             )
         self.presence = Presence.of(self.cfg.presence)
+        # While someone of the team is in a conversation the agent's reply waits for them.
+        self.review = review
         # Answers to what we asked are matched before anything else sees them.
         self.expect = expect
         self.intercept = ([expect.intercept] if expect else []) + list(intercept)
@@ -203,6 +207,12 @@ class Runtime:
         """See `Outbox.send_once`."""
         return await self._outbox.send_once()
 
+    async def release_reviews_once(self) -> int:
+        """Send the replies that wait for the team where nobody is any more (`review`)."""
+        from meydan.runtime.review import release_unattended  # noqa: PLC0415
+
+        return await release_unattended(self)
+
     _backoff = staticmethod(backoff)
 
     def health(self, max_waiting_s: float = 120, max_sending_s: float = 300) -> "Health":
@@ -289,8 +299,18 @@ class Runtime:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=self.cfg.waiting_sweep_s)
 
+        async def reviews() -> None:  # replies that wait for someone who left
+            while self.review is not None and not stop.is_set():
+                try:
+                    await self.release_reviews_once()
+                except Exception:
+                    log.exception("review sweep error")
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), timeout=1.0)
+
         await asyncio.gather(
             self.bus.run(stop),
+            reviews(),
             loop(self.work_once, "worker"),
             loop(self.send_once, "sender"),
             sweep(),
