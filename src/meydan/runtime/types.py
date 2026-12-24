@@ -119,7 +119,9 @@ class RuntimeConfig:
     max_send_attempts: int = 6  # then dead letter
     chars_per_second: float = 40  # pacing between bubbles ("typing" speed)
     max_bubble_gap_s: float = 3.0
-    poll_s: float = 0.5
+    # The loops sleep until something is written or comes due (meydan.wake, docs/wake.md).
+    fallback_s: float = 30.0  # a slow look for what no wake-up told
+    poll_s: float = 0.5  # how often they look instead while wake-ups can't be heard
     batch: int = 10
     # "Seen" and "typing…": a style name ("human", "instant", "quiet") or a Presence with numbers.
     presence: Presence | str = field(default_factory=Presence.human)

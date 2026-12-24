@@ -16,6 +16,7 @@ from meydan.channels.base import Outbound
 from meydan.channels.local import render
 from meydan.clock import Ahead, Clock
 from meydan.runtime.core import Runtime
+from meydan.wake import wake
 
 # Fictional numbers (555-0100 to 0199 are reserved for fiction): never a real person's.
 FICTIONAL = "+120255501"
@@ -177,6 +178,7 @@ def skip(
         moved += conn.execute(
             update(cv).where(cv.c.id.in_(ids), due.is_not(None)).values(follow_up_at=due - by)
         ).rowcount
+        wake(conn, "runtime")
     if clock is not None and isinstance(clock.source, Ahead):
         clock.source.move(seconds)
     return {"moved": moved, "seconds": seconds}

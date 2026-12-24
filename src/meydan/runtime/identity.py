@@ -30,6 +30,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from meydan.channels.base import Address
 from meydan.runtime.tables import RuntimeTables
+from meydan.wake import wake
 
 log = logging.getLogger("meydan.identity")
 
@@ -211,6 +212,7 @@ def _merge(conn: Connection, t: RuntimeTables, source: uuid.UUID, target: uuid.U
     conn.execute(delete(t.conversations).where(t.conversations.c.id == source))
     from meydan.bus import emit  # here: meydan.bus imports the runtime's tables
 
+    wake(conn, "runtime")  # what waited in both waits in one now
     emit(conn, t, "conversation.merged", subject_id=target, data={"from": str(source)})
     log.info("conversation %s merged into %s", source, target)
 

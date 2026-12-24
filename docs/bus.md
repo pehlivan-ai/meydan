@@ -81,9 +81,10 @@ name)` removes a subscriber you no longer run (its deliveries go with it). `Bus.
 
 `Subscriber(name, kinds, handle, channel=None, delay_s=0, max_attempts=8, lease_s=120)`:
 `channel` takes that channel's facts and channel-less ones; `delay_s` holds each delivery until the
-fact's time plus that (the runtime's "seen" is a second after arrival). `Events(..., poll_s=0.5,
-batch=20, keep_done=7 days, keep_dead=30 days, keep_events=30 days)`: finished deliveries and old
-facts are pruned hourly, in batches.
+fact's time plus that (the runtime's "seen" is a second after arrival). The loop sleeps until
+a fact is written or comes due ([wake](wake.md)). `Bus(..., poll_s=0.5, fallback_s=30, batch=20,
+keep_done=7 days, keep_dead=30 days, keep_events=30 days)`: finished deliveries and old facts are
+pruned hourly, in batches.
 
 ## The runtime's own subscribers (meydan.runtime.ingest)
 
@@ -115,6 +116,5 @@ holds (the turn's transaction is open while the model thinks): they skip it.
 
 ## Not here yet
 
-LISTEN/NOTIFY to wake the loop at once (polling every `poll_s` is enough for "seen"), strict order
-per key, and moving meydan's own queues (bridge events, notify, the access outbox, expectation
-sweeps) onto it: each will be its own release.
+Strict order per key, and moving meydan's own queues (bridge events, notify, the access outbox,
+expectation sweeps) onto it: each will be its own release.

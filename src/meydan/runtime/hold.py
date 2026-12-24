@@ -13,6 +13,7 @@ from sqlalchemy import Connection, exists, func, select, update
 
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import _clock
+from meydan.wake import wake
 
 
 def hold(
@@ -56,4 +57,5 @@ def hold(
         if not conn.scalar(select(others)):
             values["processed_at"] = _clock()
     conn.execute(update(i).where(i.c.id == inbox_id).values(values))
+    wake(conn, "runtime")
     return True
