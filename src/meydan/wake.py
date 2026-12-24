@@ -224,4 +224,8 @@ def seconds(value: Any) -> float | None:
     return None if value is None else float(value)
 
 
+def sooner(a: float | None, b: float) -> float:
+    return b if a is None else min(a, b)
+
+
 __all__ = ["AGAIN_S", "Bell", "Waker", "wake", "work"]

@@ -37,6 +37,18 @@ async def until(done, seconds=5.0):
     return time.monotonic() - began
 
 
+async def said(rt, n=1):
+    """`n` messages are out and saved. Until it is saved the sender holds the row, and needs this
+    event loop to go on: a test that writes to it from here before that waits for itself."""
+    o = rt.t.outbox
+
+    def saved():
+        with rt.engine.connect() as c:
+            return c.scalar(select(func.count()).where(o.c.status == "sent")) >= n
+
+    return await until(lambda: len(rt.channel.sent) >= n and saved())
+
+
 @contextlib.asynccontextmanager
 async def running(*loops, engine):
     stop = asyncio.Event()
@@ -70,7 +82,7 @@ async def test_idle_asks_the_database_nothing(db):
     rt.review = Review()
     receive(rt, [msg("a1", "hello", NOW)])
     async with running(rt.run, engine=rt.engine):
-        await until(lambda: rt.channel.sent)
+        await said(rt)
         await asyncio.sleep(1.5)  # "seen", its ticks
         with counted(rt.engine) as statements:
             await asyncio.sleep(4)
@@ -82,7 +94,7 @@ async def test_a_message_is_answered_as_it_arrives(db):
     async with running(rt.run, engine=rt.engine):
         for n in range(3):
             receive(rt, [msg(f"a{n}", f"hello {n}", NOW)])
-            assert await until(lambda n=n: len(rt.channel.sent) == n + 1) < 1
+            assert await said(rt, n + 1) < 1
 
 
 async def test_what_waits_for_a_time_is_done_at_that_time(db):
@@ -90,12 +102,12 @@ async def test_what_waits_for_a_time_is_done_at_that_time(db):
     async with running(rt.run, engine=rt.engine):
         rt.cfg.debounce_s, rt.cfg.max_wait_s = 1.0, 30.0
         receive(rt, [msg("a1", "hello", NOW)])
-        assert 0.8 < await until(lambda: rt.channel.sent) < 2  # the wait after a message
+        assert 0.8 < await said(rt) < 2  # the wait after a message
         with rt.engine.begin() as c:
             conv = c.scalar(select(rt.t.conversations.c.id))
             at = c.scalar(select(text("clock_timestamp()"))) + timedelta(seconds=1)
             follow_up(c, rt.t, conv, at, "look again")
-        assert 0.8 < await until(lambda: len(rt.channel.sent) == 2) < 2
+        assert 0.8 < await said(rt, 2) < 2
 
 
 async def test_a_turn_that_failed_is_tried_again_at_its_time(db):
@@ -110,7 +122,7 @@ async def test_a_turn_that_failed_is_tried_again_at_its_time(db):
     rt = runtime(db, fails_once, FakeChannel(), **FAR | {"retry_wait_s": 1})
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
-        await until(lambda: rt.channel.sent)
+        await said(rt)
     assert 0.8 < tries[1] - tries[0] < 2
 
 
@@ -123,7 +135,7 @@ async def test_a_message_let_go_and_a_conversation_given_back_are_answered_at_on
         assert rt.channel.sent == []
         with rt.engine.begin() as c:
             assert hold(c, rt.t, c.scalar(select(i.c.id)), 0)
-        assert await until(lambda: rt.channel.sent) < 1
+        assert await said(rt) < 1
         with rt.engine.begin() as c:
             conv = c.scalar(select(rt.t.conversations.c.id))
             operator.takeover(c, rt.t, conv, "ada")
@@ -134,19 +146,19 @@ async def test_a_message_let_go_and_a_conversation_given_back_are_answered_at_on
         assert len(rt.channel.sent) == 1
         with rt.engine.begin() as c:
             operator.handback(c, rt.t, conv)
-        assert await until(lambda: len(rt.channel.sent) == 2) < 1
+        assert await said(rt, 2) < 1
 
 
 async def test_a_takeover_that_runs_out_wakes_the_worker(db):
     rt = runtime(db, echo, FakeChannel(), **FAR)
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
-        await until(lambda: rt.channel.sent)
+        await said(rt)
         with rt.engine.begin() as c:
             conv = c.scalar(select(rt.t.conversations.c.id))
             operator.takeover(c, rt.t, conv, "ada", timedelta(seconds=1.5))
         receive(rt, [msg("a2", "still there?", NOW)])
-        assert 0.8 < await until(lambda: len(rt.channel.sent) == 2) < 3
+        assert 0.8 < await said(rt, 2) < 3
 
 
 async def test_the_bus_handles_facts_as_they_come_and_later_ones_later(db):
@@ -180,7 +192,7 @@ async def test_work_nobody_told_about_is_found_and_said(db, caplog):
     rt = runtime(db, echo, FakeChannel(), poll_s=0.1, fallback_s=2.0)
     receive(rt, [msg("a1", "hello", NOW)])
     async with running(rt.run, engine=rt.engine):
-        await until(lambda: rt.channel.sent)
+        await said(rt)
         await asyncio.sleep(0.3)
         assert "nobody told" not in caplog.text
         o = rt.t.outbox
@@ -189,7 +201,7 @@ async def test_work_nobody_told_about_is_found_and_said(db, caplog):
             new = {k: row[k] for k in ("channel", "conversation_id", "from_number", "to", "seq",
                                        "turn_id", "recipient_identity_id", "message")}  # fmt: skip
             c.execute(insert(o).values(**new, author="system"))
-        await until(lambda: len(rt.channel.sent) == 2)
+        await said(rt, 2)
         await until(lambda: "sender found work nobody told it about" in caplog.text)
 
 
@@ -202,7 +214,7 @@ async def test_a_process_that_cannot_hear_looks_often(db, caplog, monkeypatch):
         await until(lambda: "no wake-ups arrive" in caplog.text)
         for n in range(2):
             receive(rt, [msg(f"a{n}", "hello", NOW)])
-            assert await until(lambda n=n: len(rt.channel.sent) == n + 1) < 1.5
+            assert await said(rt, n + 1) < 1.5
     assert "nobody told" not in caplog.text
 
 
@@ -215,7 +227,7 @@ async def test_what_is_written_while_the_connection_is_down_is_found_when_it_is_
                 "WHERE datname = current_database() AND query LIKE 'LISTEN%'"))  # fmt: skip
         assert gone == 1
         receive(rt, [msg("a1", "hello", NOW)])
-        await until(lambda: rt.channel.sent)
+        await said(rt)
 
 
 async def test_no_database_to_listen_to_is_tried_again(db, caplog, monkeypatch):
@@ -231,7 +243,7 @@ async def test_no_database_to_listen_to_is_tried_again(db, caplog, monkeypatch):
     rt = runtime(db, echo, FakeChannel(), poll_s=0.2, fallback_s=60.0)
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
-        assert await until(lambda: rt.channel.sent) < 1.5
+        assert await said(rt) < 1.5
         await until(lambda: len(tries) >= 2, seconds=8)
     assert "not listening (down)" in caplog.text
 
@@ -279,7 +291,7 @@ async def test_what_someone_else_held_when_it_came_due_is_done_soon_after(db, wh
     t, o, d = rt.t, rt.t.outbox, rt.t.event_deliveries
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
-        await until(lambda: rt.channel.sent)
+        await said(rt)
         await asyncio.sleep(0.3)
         with rt.engine.begin() as c:
             conv = c.scalar(select(t.conversations.c.id))
@@ -308,6 +320,37 @@ async def test_what_someone_else_held_when_it_came_due_is_done_soon_after(db, wh
             await asyncio.sleep(1.5)
             assert (done, len(rt.channel.sent)) == ([], 1)
         assert await until(lambda: done or len(rt.channel.sent) == 2, 3) < 1
+
+
+@pytest.mark.parametrize("what", ["a turn", "a message"])
+def test_what_comes_due_between_two_queries_is_not_overlooked(db, what):
+    """Asking what is due and asking when the next comes due are two queries: what comes due
+    between them must be in one of the answers, or the loop sleeps on."""
+    rt = runtime(db, echo, FakeChannel(), debounce_s=0.4, max_wait_s=60)
+    receive(rt, [msg("a1", "hello", NOW)])
+    with rt.engine.begin() as c:
+        c.execute(update(rt.t.inbox).values(ingested_at=func.now()))
+        if what == "a message":
+            c.execute(update(rt.t.inbox).values(processed_at=func.now()))
+            i = c.execute(select(rt.t.inbox)).mappings().one()
+            at = func.clock_timestamp() + timedelta(seconds=0.4)
+            c.execute(insert(rt.t.outbox).values(
+                conversation_id=i["conversation_id"], channel=i["channel"], from_number="1",
+                to="2", seq=0, author="system", message={}, next_attempt_at=at))  # fmt: skip
+    part = rt._worker if what == "a turn" else rt._outbox
+    asked = []
+
+    def slow(conn, cursor, statement, *rest):
+        if asked:  # before the second query, its time passes
+            time.sleep(0.6)
+        asked.append(statement)
+
+    event.listen(rt.engine, "before_cursor_execute", slow)
+    try:
+        due = part.next_due(0.01)
+    finally:
+        event.remove(rt.engine, "before_cursor_execute", slow)
+    assert due is not None and due <= 0.5
 
 
 @pytest.mark.parametrize("what", ["step", "next_due"])
@@ -339,13 +382,13 @@ async def test_a_message_past_its_time_is_cancelled_at_that_time(db):
     rt = runtime(db, echo, FakeChannel(), **FAR)
     o = rt.t.outbox
 
-    def status(why="not_after passed"):
+    def status():
         with rt.engine.connect() as c:
-            return c.scalar(select(o.c.status).where(o.c.last_error.is_not_distinct_from(why)))
+            return c.scalar(select(o.c.status).where(o.c.last_error == "not_after passed"))
 
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
-        await until(lambda: status(None) == "sent")  # saved: the sender let go of the row
+        await said(rt)
         with rt.engine.begin() as c:
             last = c.scalar(select(text("clock_timestamp()"))) + timedelta(seconds=1)
             c.execute(update(o).values(status="held", wait="window", not_after=last))

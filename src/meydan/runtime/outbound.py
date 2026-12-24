@@ -17,7 +17,7 @@ from meydan import conversations, problems
 from meydan.channels.base import Choice, Outbound, SendError
 from meydan.runtime import templates
 from meydan.runtime.types import _clock, _Part
-from meydan.wake import AGAIN_S, seconds
+from meydan.wake import AGAIN_S, seconds, sooner
 
 log = logging.getLogger("meydan.runtime")
 
@@ -295,9 +295,10 @@ class Outbox(_Part):
         )
         first = func.least(goes.scalar_subquery(), ends.scalar_subquery())
         with self.engine.connect() as conn:
-            if self._next(conn):
-                return AGAIN_S
-            return seconds(conn.scalar(select(func.extract("epoch", first - now))))
+            due = seconds(conn.scalar(select(func.extract("epoch", first - now))))
+            conn.rollback()  # `_next` compares with now(), the start of its transaction
+            # Asked after the times: what comes due between the two is in one of the answers.
+            return sooner(due, AGAIN_S) if self._next(conn) else due
 
     def _expire(self) -> None:
         with self.engine.begin() as conn:

@@ -11,6 +11,18 @@ database twice a second. Now what writes the work also wakes them, in the same t
   <img alt="Work and a wake-up are written in one transaction. The worker sleeps until the wake-up, until something comes due, until the connection is back, or for 30 seconds, and takes the work from the table itself." src="assets/readme/wake-light.svg">
 </picture>
 
+## Efficiency gains
+
+Idle for a minute, with a team review and a watch on who waits (test data, one laptop,
+Postgres 18):
+
+| | Queries a second | Processor cores (the app) |
+|---|---|---|
+| 1 app, before | 14.7 | 0.020 |
+| 1 app, now | 0.6 | 0.003 |
+| 20 apps, before | 286 | 0.28 |
+| 20 apps, now | 12 | 0.017 |
+
 ## The idea
 
 **The wake-up is pushed, the work is pulled.** A wake-up only says "look". The work stays in its
@@ -85,15 +97,7 @@ wake-ups can't be heard.
 A Meydan App platform runs many Meydan Apps for many communities, on machines with a known number
 of processor cores. meydan supports that on purpose, and a single app pays nothing for it: there
 is no platform mode and nothing to turn on. An app that nobody writes to should cost its
-neighbours next to nothing. Idle for a minute, with a team
-review and a watch on who waits (test data, one laptop, Postgres 18):
-
-| | Queries a second | Processor cores (the app) |
-|---|---|---|
-| 1 app, before | 14.7 | 0.020 |
-| 1 app, now | 0.6 | 0.003 |
-| 20 apps, before | 286 | 0.28 |
-| 20 apps, now | 12 | 0.017 |
+neighbours next to nothing.
 
 - One connection per process and database listens, however many loops there are.
 - Slow looks are spread (up to a fifth earlier), so apps that start together don't look together.

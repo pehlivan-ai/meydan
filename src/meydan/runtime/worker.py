@@ -30,7 +30,7 @@ from meydan.runtime.reach import wrote_at
 from meydan.runtime.review import REVIEW, someone_is_here, waits
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import Turn, _clock, _Part
-from meydan.wake import AGAIN_S, seconds
+from meydan.wake import AGAIN_S, seconds, sooner
 
 log = logging.getLogger("meydan.runtime")
 # A turn sent something (its replies are in the outbox): subject_id is the conversation, data
@@ -116,8 +116,6 @@ class Worker(_Part):
         `_due_conversations` and `_due_follow_ups` compare with now. One that turns out not to
         open a turn costs a look, no more. One that is due and got no turn is held by someone
         else (`_lock`)."""
-        if self._due_conversations() or self._due_follow_ups():
-            return AGAIN_S
         i, h, cv = self.t.inbox.name, self.t.operator_holds.name, self.t.conversations.name
         sql = text(f"""
             SELECT extract(epoch FROM min(at) - clock_timestamp()) FROM (
@@ -141,12 +139,16 @@ class Worker(_Part):
             WHERE at > clock_timestamp() - make_interval(secs => :since)
         """)  # noqa: S608 - table names come from our own metadata, values are bound
         with self.engine.connect() as conn:
-            return seconds(
+            due = seconds(
                 conn.scalar(sql, {
                     "debounce": self.cfg.debounce_s, "max_wait": self.cfg.max_wait_s,
                     "ingest": self.cfg.ingest_wait_s, "serves": self.serves, "since": since_s,
                 })
             )  # fmt: skip
+        # Asked after the times: what comes due between the two is in one of the answers.
+        if self._due_conversations() or self._due_follow_ups():
+            return sooner(due, AGAIN_S)
+        return due
 
     def _due_follow_ups(self) -> list[uuid.UUID]:
         """Conversations whose follow-up is due and where nothing from the person waits."""
