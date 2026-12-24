@@ -5,12 +5,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import FakeChannel, msg, receive, runtime
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 
 from meydan import notify, operator
 from meydan.channels.base import Outbound
 from meydan.handoff import AGENT, Handoff, hand_off
-from meydan.runtime.waiting import WAITING, waiting
+from meydan.runtime.waiting import WAITING, given_up_unanswered, waiting
 
 NOW = datetime.now(UTC)
 ANNA = "+15550005001"
@@ -103,6 +103,28 @@ async def test_a_turn_given_up_leaves_them_waiting(db):
         [w] = waiting(c, rt.t)
     assert (w.held_by, w.said, w.messages) == (None, "hello", 1)
     assert rt.tell_waiting_once() == 1 and rt.tell_waiting_once() == 0
+
+
+async def test_a_reply_is_looked_for_only_where_a_turn_gave_up(db):
+    """Asked again and again, so what it costs must not grow with every message ever answered."""
+    rt = runtime(db, echo, FakeChannel())
+    for n in range(20):
+        receive(rt, [msg(f"a{n}", "hello", NOW, sender=ANNA)])
+        await rt.work_once()
+    i = rt.t.inbox
+    with rt.engine.begin() as c:
+        first = c.scalar(select(i.c.id).order_by(i.c.id).limit(1))
+        c.execute(update(i).where(i.c.id == first).values(error="gave up, error: x"))
+        q = select(i.c.id).where(i.c.processed_at.is_(None) | given_up_unanswered(rt.t))
+        sql = q.compile(c, compile_kwargs={"literal_binds": True})
+        plan = c.execute(text("EXPLAIN (ANALYZE, FORMAT JSON) " + str(sql).replace(":", "\\:")))
+        scan = plan.scalar()[0]["Plan"]
+
+    def looked(node):
+        mine = node["Actual Loops"] if node.get("Parent Relationship") == "SubPlan" else 0
+        return mine + sum(looked(p) for p in node.get("Plans", []))
+
+    assert looked(scan) == 1
 
 
 async def test_not_watched_unless_asked(db):

@@ -47,7 +47,9 @@ def given_up_unanswered(t: RuntimeTables):
         o.c.author.in_(("agent", "staff")),
         o.c.status.not_in(NEVER_REACHED),
     )
-    return and_(i.c.error.like("gave up%"), ~replied)
+    # `is_not(None)` first: without an error LIKE says NULL, not false, and Postgres then goes on to
+    # look for a reply to every message there ever was.
+    return and_(i.c.error.is_not(None), i.c.error.like("gave up%"), ~replied)
 
 
 def waiting(
