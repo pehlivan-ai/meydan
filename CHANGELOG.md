@@ -6,6 +6,27 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.106.0] - 2026-12-24
+Developments that make external system integrations easier with Meydan Apps.
+
+### Added
+- `meydan.integrations` (experimental): a business's own system connects to a Meydan App by an
+  invitation link and a key pair of its own. Then events, queries and requests pass both ways, in
+  protocols the developer defines. The system needs no address. Permissions per integration, a trial
+  before anything reaches the app, `health()` for each. docs/integrations.md.
+- `meydan.integrations.touchpoints` (`TouchpointNews`, `When`): a touchpoint an external system's news
+  brings about is written once, in the Meydan App. What the system is asked to say, the checks, the
+  choice between touchpoints, their templates' state and the answer back follow from it.
+- `meydan.integrations.client`: the external system's side in Python, for tests too.
+### What keeps it safe
+- Every request is signed with a key that never leaves the external system; an invitation is good
+  once. Only what was allowed passes, it starts on trial, and either side can cancel at any time.
+  What it does not protect from is written too: docs/integrations.md, "What keeps it safe".
+### Upgrade
+- Generate a migration before running this version: new tables `bridge_outgoing` and
+  `connection_invitations`; new columns on `connections` (`allow`, `trial`, `seen_at`, `ended_at`,
+  `ended_by`) and `bridge_events` (`trial`, `answer`). Plain bridges behave as before.
+
 ## [0.105.0] - 2026-12-22
 The agent waits for the person who is there.
 
