@@ -7,6 +7,8 @@ tables or APIs; the entry says how to upgrade).
 ## [Unreleased]
 
 ## [0.106.1] - 2026-12-24
+A fix for who is waiting, not related to integrations.
+
 ### Fixed
 - Who is waiting (`waiting`, asked again and again by the runtime) looked for a reply to every
   message ever received, not only to those a turn gave up on (since 0.101.0): its
