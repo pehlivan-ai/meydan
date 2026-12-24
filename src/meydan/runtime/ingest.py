@@ -23,6 +23,7 @@ from sqlalchemy import Connection, func, select, update
 
 from meydan.bus import DomainEvent, Later, PermanentError, Subscriber, emit
 from meydan.channels.base import Address, Inbound, seen_kind
+from meydan.wake import wake
 
 if TYPE_CHECKING:
     from meydan.runtime.core import Runtime
@@ -116,6 +117,7 @@ def ingest(rt: "Runtime") -> Subscriber:
         with rt.engine.begin() as conn:
             if not _set_free(rt, conn, r["id"], media=key, ingested_at=func.clock_timestamp()):
                 return False
+            wake(conn, "runtime")  # a turn waited for it
             emit(conn, rt.t, INGESTED, key=str(r["id"]), subject_id=r["id"], channel=r["channel"])
             return True
 

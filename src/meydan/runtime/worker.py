@@ -13,7 +13,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Connection, exists, func, or_, select, update
+from sqlalchemy import Connection, exists, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from meydan import conversations
@@ -30,6 +30,7 @@ from meydan.runtime.reach import wrote_at
 from meydan.runtime.review import REVIEW, someone_is_here, waits
 from meydan.runtime.tables import RuntimeTables
 from meydan.runtime.types import Turn, _clock, _Part
+from meydan.wake import AGAIN_S, seconds, sooner
 
 log = logging.getLogger("meydan.runtime")
 # A turn sent something (its replies are in the outbox): subject_id is the conversation, data
@@ -109,6 +110,45 @@ class Worker(_Part):
         for key in await asyncio.to_thread(self._due_follow_ups):
             done += await self._follow_up_turn(key)
         return done
+
+    def next_due(self, since_s: float) -> float | None:
+        """In how many seconds a turn may come due (`meydan.wake.work`): the next of all the times
+        `_due_conversations` and `_due_follow_ups` compare with now. One that turns out not to
+        open a turn costs a look, no more. One that is due and got no turn is held by someone
+        else (`_lock`)."""
+        i, h, cv = self.t.inbox.name, self.t.operator_holds.name, self.t.conversations.name
+        sql = text(f"""
+            SELECT extract(epoch FROM min(at) - clock_timestamp()) FROM (
+                SELECT v.at FROM {i} i LEFT JOIN {h} h ON h.conversation_id = i.conversation_id,
+                LATERAL (VALUES
+                    (coalesce(i.reply_after, i.received_at + make_interval(secs => :debounce))),
+                    (i.received_at + make_interval(secs => :max_wait)),
+                    (CASE WHEN i.ingested_at IS NULL
+                          THEN i.received_at + make_interval(secs => :ingest) END),
+                    (i.retry_at),
+                    (h.until)
+                ) v(at)
+                WHERE i.processed_at IS NULL
+                  AND (CAST(:serves AS text) IS NULL OR i.channel = :serves)
+                UNION ALL
+                SELECT v.at FROM {cv} c LEFT JOIN {h} h ON h.conversation_id = c.id,
+                LATERAL (VALUES (c.follow_up_at), (h.until)) v(at)
+                WHERE c.follow_up_at IS NOT NULL
+                  AND (CAST(:serves AS text) IS NULL OR c.channel = :serves)
+            ) times
+            WHERE at > clock_timestamp() - make_interval(secs => :since)
+        """)  # noqa: S608 - table names come from our own metadata, values are bound
+        with self.engine.connect() as conn:
+            due = seconds(
+                conn.scalar(sql, {
+                    "debounce": self.cfg.debounce_s, "max_wait": self.cfg.max_wait_s,
+                    "ingest": self.cfg.ingest_wait_s, "serves": self.serves, "since": since_s,
+                })
+            )  # fmt: skip
+        # Asked after the times: what comes due between the two is in one of the answers.
+        if self._due_conversations() or self._due_follow_ups():
+            return sooner(due, AGAIN_S)
+        return due
 
     def _due_follow_ups(self) -> list[uuid.UUID]:
         """Conversations whose follow-up is due and where nothing from the person waits."""

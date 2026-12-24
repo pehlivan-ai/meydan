@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="350" viewBox="0 0 960 350" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e6edf3"/></marker><marker id="w" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#3fd0bd"/></marker></defs>
+<rect x="20" y="70" width="170" height="130" rx="8" fill="#2d323a" stroke="#565d68" />
+<text x="105" y="102" font-size="15" font-weight="600" fill="#e6edf3" text-anchor="middle">What happens</text>
+<text x="105" y="130" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">a message arrives</text>
+<text x="105" y="152" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">a reply is written</text>
+<text x="105" y="174" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">a fact is recorded</text>
+<rect x="262" y="44" width="336" height="182" rx="8" fill="#23272e" stroke="#565d68" />
+<text x="280" y="70" font-size="13" font-weight="400" fill="#9198a1" text-anchor="start">Postgres</text>
+<rect x="280" y="84" width="300" height="122" rx="8" fill="#23272e" stroke="#565d68" stroke-dasharray="4 5"/>
+<text x="560" y="108" font-size="13" font-weight="400" fill="#9198a1" text-anchor="end">one transaction</text>
+<rect x="296" y="124" width="128" height="58" rx="8" fill="#2d323a" stroke="#565d68" />
+<text x="360" y="149" font-size="15" font-weight="600" fill="#e6edf3" text-anchor="middle">Table</text>
+<text x="360" y="168" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">the work</text>
+<rect x="440" y="124" width="124" height="58" rx="8" fill="#23272e" stroke="#3fd0bd" stroke-width="2"/>
+<text x="502" y="149" font-size="15" font-weight="600" fill="#3fd0bd" text-anchor="middle">NOTIFY</text>
+<text x="502" y="168" font-size="13" font-weight="400" fill="#9198a1" text-anchor="middle">“look”</text>
+<rect x="690" y="44" width="250" height="182" rx="8" fill="#2d323a" stroke="#565d68" />
+<text x="815" y="74" font-size="15" font-weight="600" fill="#e6edf3" text-anchor="middle">Worker sleeps until</text>
+<text x="712" y="104" font-size="14" font-weight="600" fill="#3fd0bd" text-anchor="start">a wake-up arrives</text>
+<text x="712" y="130" font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start">something waiting comes due</text>
+<text x="712" y="156" font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start">the connection is back</text>
+<text x="712" y="182" font-size="14" font-weight="400" fill="#e6edf3" text-anchor="start">30 s passed: a slow look</text>
+<text x="712" y="206" font-size="13" font-weight="400" fill="#9198a1" text-anchor="start">it should find nothing</text>
+<path d="M190 153H288" fill="none" stroke="#e6edf3" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M502 182V262H815V234" fill="none" stroke="#3fd0bd" stroke-width="2" stroke-linejoin="round" marker-end="url(#w)"/>
+<text x="658" y="254" font-size="13" font-weight="400" fill="#3fd0bd" text-anchor="middle">wake: may be lost, carries no work</text>
+<path d="M750 44V20H360V116" fill="none" stroke="#e6edf3" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#a)"/>
+<text x="555" y="36" font-size="13" font-weight="400" fill="#e6edf3" text-anchor="middle">take the work: stays in the table until done</text>
+<text x="20" y="302" font-size="14" font-weight="600" fill="#e6edf3" text-anchor="start">Idle, a worker asks the database next to nothing.</text>
+<text x="20" y="326" font-size="13" font-weight="400" fill="#9198a1" text-anchor="start">Can’t hear (a pooler in between, no connection)? It looks every half second until it can.</text>
+</svg>

@@ -17,6 +17,7 @@ from meydan import conversations, problems
 from meydan.channels.base import Choice, Outbound, SendError
 from meydan.runtime import templates
 from meydan.runtime.types import _clock, _Part
+from meydan.wake import AGAIN_S, seconds, sooner
 
 log = logging.getLogger("meydan.runtime")
 
@@ -201,7 +202,11 @@ class Outbox(_Part):
         # lets several senders work on different conversations at once. The agent's reply waits
         # while a newer message from the person is unanswered: the next turn answers both, and
         # takes over what was not sent (worker); answered without a turn, it goes out.
-        row = (
+        row = self._next(conn, "FOR UPDATE OF o SKIP LOCKED")
+        return dict(row) if row else None
+
+    def _next(self, conn: Connection, lock: str = ""):
+        return (
             conn.execute(
                 text(
                     f"""
@@ -218,7 +223,7 @@ class Outbox(_Part):
                         AND i.received_at > o.created_at))
                 ORDER BY o.next_attempt_at
                 LIMIT 1
-                FOR UPDATE OF o SKIP LOCKED
+                {lock}
                 """
                 ),
                 {"serves": self.serves},  # only this runtime's channel's replies
@@ -226,7 +231,6 @@ class Outbox(_Part):
             .mappings()
             .first()
         )
-        return dict(row) if row else None
 
     def _settle(self, conn: Connection, row: dict[str, Any], values: dict[str, Any]) -> None:
         """A message that died goes out as its fallback, if it has one. One that left on a channel
@@ -275,6 +279,26 @@ class Outbox(_Part):
             finally:
                 await asyncio.to_thread(conn.close)
         return attempted
+
+    def next_due(self, since_s: float) -> float | None:
+        """In how many seconds the next message that waits may go, or is past its `not_after`
+        (`meydan.wake.work`). One that could go now and did not is held by someone else."""
+        o = self.t.outbox
+        now = func.clock_timestamp()
+        after = now - timedelta(seconds=since_s)
+        ours = [o.c.channel == self.serves] if self.serves else []
+        goes = select(func.min(o.c.next_attempt_at)).where(
+            o.c.status == "pending", o.c.next_attempt_at > after, *ours
+        )
+        ends = select(func.min(o.c.not_after)).where(
+            o.c.status.in_(("pending", "held")), o.c.not_after > after, *ours
+        )
+        first = func.least(goes.scalar_subquery(), ends.scalar_subquery())
+        with self.engine.connect() as conn:
+            due = seconds(conn.scalar(select(func.extract("epoch", first - now))))
+            conn.rollback()  # `_next` compares with now(), the start of its transaction
+            # Asked after the times: what comes due between the two is in one of the answers.
+            return sooner(due, AGAIN_S) if self._next(conn) else due
 
     def _expire(self) -> None:
         with self.engine.begin() as conn:

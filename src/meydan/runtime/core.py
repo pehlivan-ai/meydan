@@ -21,7 +21,7 @@ import contextlib
 import logging
 import uuid
 import warnings
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -60,8 +60,19 @@ __all__ = [
     "Runtime", "RuntimeConfig", "Said", "Turn", "replied_to", "transcript",
 ]  # fmt: skip
 from meydan.rules import DEFAULT, Rules
+from meydan.runtime.review import waiting as waiting_reviews
+from meydan.wake import Waker, work
 
 log = logging.getLogger("meydan.runtime")
+
+RUNTIME = "wake.runtime"
+_QUIET = ("conversation.thinking", "conversation.read")  # nothing to do after these
+
+
+def wakes(event: str) -> bool:
+    """What may give the worker or the sender something to do: any change of a conversation (each
+    already tells its watchers, meydan.conversations), and what says so itself (`wake`)."""
+    return event == RUNTIME or (event.startswith("conversation.") and event not in _QUIET)
 
 
 @dataclass(frozen=True)
@@ -140,7 +151,11 @@ class Runtime:
 
         timed = timing.bind(self) if timing is not None else []
         self.bus = Bus(
-            engine, tables, [*ingest.builtin(self), *subscribers, *timed], poll_s=self.cfg.poll_s
+            engine,
+            tables,
+            [*ingest.builtin(self), *subscribers, *timed],
+            poll_s=self.cfg.poll_s,
+            fallback_s=self.cfg.fallback_s,
         )
 
     def receive(
@@ -262,15 +277,10 @@ class Runtime:
         """Events (ingest, seen, the app's subscribers), worker and sender loops until `stop`
         is set. Run as a background task."""
 
-        async def loop(step: Callable[[], Awaitable[int]], name: str) -> None:
-            while not stop.is_set():
-                try:
-                    if await step():
-                        continue  # more may be waiting
-                except Exception:
-                    log.exception("%s loop error", name)
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), timeout=self.cfg.poll_s)
+        waker = Waker(self.engine, poll_s=self.cfg.poll_s, fallback_s=self.cfg.fallback_s)
+
+        def loop(name: str, step, next_due) -> Awaitable[None]:
+            return work(waker.bell(name, hears=wakes), step, stop, next_due=next_due)
 
         async def sweep() -> None:  # close overdue expectations, at a slower pace
             while self.expect is not None and not stop.is_set():
@@ -299,20 +309,22 @@ class Runtime:
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), timeout=self.cfg.waiting_sweep_s)
 
+        def look_again(_since_s: float) -> float | None:
+            # Presence lives in memory, not in a table: while a reply waits, who is there is
+            # asked every second; while none does, nothing is.
+            with self.engine.connect() as conn:
+                return 1.0 if waiting_reviews(conn, self) else None
+
         async def reviews() -> None:  # replies that wait for someone who left
-            while self.review is not None and not stop.is_set():
-                try:
-                    await self.release_reviews_once()
-                except Exception:
-                    log.exception("review sweep error")
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(stop.wait(), timeout=1.0)
+            if self.review is not None:
+                await loop("reviews", self.release_reviews_once, look_again)
 
         await asyncio.gather(
-            self.bus.run(stop),
+            waker.run(stop),
+            self.bus.run(stop, waker),
             reviews(),
-            loop(self.work_once, "worker"),
-            loop(self.send_once, "sender"),
+            loop("worker", self.work_once, self._worker.next_due),
+            loop("sender", self.send_once, self._outbox.next_due),
             sweep(),
             forget(),
             watch(),

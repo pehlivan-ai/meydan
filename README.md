@@ -109,6 +109,24 @@ are in Postgres, so the app needs no message broker and no cache.
   <img alt="Flow: a message arrives, the runtime finds who wrote it, the agent answers, the reply is delivered." src="docs/assets/readme/flow-light.svg">
 </picture>
 
+Between messages the app sleeps. What writes the work also wakes the worker, so an answer starts
+at once, and an app that nobody writes to costs its machine next to nothing
+([wake](docs/wake.md)).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/wake-dark.svg">
+  <img alt="Work and a wake-up are written in one transaction. The worker sleeps until the wake-up, until something comes due, until the connection is back, or for 30 seconds, and takes the work from the table itself." src="docs/assets/readme/wake-light.svg">
+</picture>
+
+### Meydan App platforms
+
+meydan is written for one app, and also for the platform that runs many of them on the same
+machines. Each app keeps its own database and sleeps until someone writes, so the processor goes
+to the apps that are working. A single app pays nothing for this: there is no platform mode to
+turn on ([how, and measured](docs/wake.md#meydan-app-platforms)).
+
+*Planned:* cross-platform interoperability, so that apps on different platforms can work together.
+
 ## What's in the box
 
 <table>
@@ -154,6 +172,7 @@ are in Postgres, so the app needs no message broker and no cache.
 | `meydan.notify` | Web Push notifications to the team's own devices. | [notify](docs/notify.md) | available (`notify`) |
 | `meydan.bus` | The bus: domain events and their subscribers (transactional outbox, durable pub/sub): an event written once where it happened; each subscriber gets its own copy, retried with backoff, dead with the reason, never held up by another. The runtime's "message ingested" and "seen" run on it. (`meydan.events` until 0.56.) | [bus](docs/bus.md) | available (`runtime`) |
 | `meydan.live` | Something changed, and everyone watching hears at once: an event states one thing's value and version, published in the transaction that made it (heard once it commits), one listening connection per process, each watcher only what it subscribed to and may see (`allow`), `reset` when it may have missed something. Served to browsers as Server-Sent Events (`meydan.live.web`), with signed links to watch one thing without a session. | [live](docs/live.md) | experimental (`runtime`, web `api`) |
+| `meydan.wake` | Loops that sleep until there is work: woken in the transaction that wrote it, at the time something comes due, or by a slow look that should find nothing. The runtime and the bus run on it. | [wake](docs/wake.md) | experimental (`runtime`) |
 | `meydan.audience` | Whom something is for: an audience is a named question about the app's people (everyone taking part in an event), resolved when it is asked, never stored; each person once, with what the app needs about them, and in one query who of them we may write to freely now (reply window open, closed, never wrote). | [audience](docs/audience.md) | experimental (`runtime`) |
 | `meydan.events` | Organized events (a concert, a conference, a festival), their crew and roles: the people who run an event, each with roles the app's kind defines, held as meydan.access assignments; participation, tickets and a program are seams. | [events](docs/events.md) | experimental (`access`) |
 | `meydan.network` | An optional module (nothing in meydan's core uses it) for observing an app's growth structure: who is tied to whom, and how: append-only, typed ties between people (invited, interested, came together), an address followed to its owner once it is known. It describes and prescribes nothing; what a tie means (whom not to ask again, whom to suggest) is the app's query, not a built-in rule. Not measured yet. | [network](docs/network.md) | experimental |

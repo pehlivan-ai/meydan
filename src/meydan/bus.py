@@ -29,7 +29,6 @@ savepoint-free worker shape. See docs/events.md for why not a shared log read by
 """
 
 import asyncio
-import contextlib
 import logging
 import random
 import uuid
@@ -42,6 +41,7 @@ from sqlalchemy import Connection, Engine, case, func, literal, select, text, up
 from sqlalchemy.dialects.postgresql import UUID, insert
 
 from meydan.ids import uuid7
+from meydan.wake import AGAIN_S, Waker, seconds, wake, work
 
 if TYPE_CHECKING:  # only a type here: importing it would run meydan.runtime, which imports this
     from meydan.runtime.tables import RuntimeTables
@@ -49,6 +49,7 @@ if TYPE_CHECKING:  # only a type here: importing it would run meydan.runtime, wh
 log = logging.getLogger(__name__)
 
 ERROR_MAX = 500  # characters of an error kept on a delivery
+TOPIC = "bus"  # meydan.wake: a delivery was written
 
 
 @dataclass(frozen=True)
@@ -140,9 +141,11 @@ def emit(
         s.c.kinds.any_() == kind,
         (s.c.channel.is_(None)) | (literal(channel is None)) | (s.c.channel == channel),
     )
-    conn.execute(
+    copies = conn.execute(
         insert(d).from_select(["id", "event_id", "subscriber", "max_attempts", "next_at"], match)
     )
+    if copies.rowcount:
+        wake(conn, TOPIC)
     return event_id
 
 
@@ -155,19 +158,20 @@ def unsubscribe(conn: Connection, tables: "RuntimeTables", name: str) -> bool:
 def retry(conn: Connection, tables: "RuntimeTables", delivery_id: uuid.UUID) -> bool:
     """Put a dead delivery back in line, its attempts reset (after fixing what killed it)."""
     d = tables.event_deliveries
-    return bool(
-        conn.execute(
-            update(d)
-            .where(d.c.id == delivery_id, d.c.status == "dead")
-            .values(
-                status="pending",
-                attempts=0,
-                next_at=func.clock_timestamp(),
-                done_at=None,
-                lease_until=None,
-            )  # fmt: skip
-        ).rowcount
-    )
+    back = conn.execute(
+        update(d)
+        .where(d.c.id == delivery_id, d.c.status == "dead")
+        .values(
+            status="pending",
+            attempts=0,
+            next_at=func.clock_timestamp(),
+            done_at=None,
+            lease_until=None,
+        )  # fmt: skip
+    ).rowcount
+    if back:
+        wake(conn, TOPIC)
+    return bool(back)
 
 
 class Bus:
@@ -181,6 +185,7 @@ class Bus:
         subscribers: Sequence[Subscriber],
         *,
         poll_s: float = 0.5,
+        fallback_s: float = 30.0,
         batch: int = 20,
         keep_done: timedelta = timedelta(days=7),
         keep_dead: timedelta = timedelta(days=30),
@@ -192,7 +197,7 @@ class Bus:
             raise ValueError(f"subscriber names must be unique: {names}")
         self.engine, self.t = engine, tables
         self.subscribers = {sub.name: sub for sub in subscribers}
-        self.poll_s, self.batch = poll_s, batch
+        self.poll_s, self.fallback_s, self.batch = poll_s, fallback_s, batch
         self.keep_done, self.keep_dead, self.keep_events = keep_done, keep_dead, keep_events
         self.prune_every_s = prune_every_s
         self._registered = False
@@ -389,22 +394,45 @@ class Bus:
 
     # --- the loop -------------------------------------------------------------------------------
 
-    async def run(self, stop: asyncio.Event) -> None:
-        """Handle deliveries until `stop` is set: right away while there is work, every `poll_s`
-        otherwise; prune every `prune_every_s`. Run as a background task."""
+    def next_due(self, since_s: float) -> float | None:
+        """In how many seconds the next delivery of these subscribers comes due, or a claim's
+        lease runs out (`meydan.wake.work`). One that is due and was not claimed is held by
+        someone else."""
+        d = self.t.event_deliveries
+        now = func.clock_timestamp()
+        at = case((d.c.status == "pending", d.c.next_at), else_=d.c.lease_until)
+        wait = case(
+            (at > now - timedelta(seconds=since_s), func.extract("epoch", at - now)),
+            else_=AGAIN_S,
+        )
+        with self.engine.connect() as conn:
+            return seconds(
+                conn.scalar(
+                    select(func.min(wait)).where(
+                        d.c.status.in_(("pending", "running")),
+                        d.c.subscriber.in_(list(self.subscribers)),
+                    )
+                )
+            )
+
+    async def run(self, stop: asyncio.Event, waker: Waker | None = None) -> None:
+        """Handle deliveries until `stop` is set: as they are written and as they come due
+        (meydan.wake); prune every `prune_every_s`. Run as a background task. `waker`: the
+        process's, when it has one that runs; else the bus brings its own."""
         await asyncio.to_thread(self.register)
-        pruned_at = 0.0
+        own = waker is None
+        waker = waker or Waker(self.engine, poll_s=self.poll_s, fallback_s=self.fallback_s)
+        bell = waker.bell("events", hears=(f"wake.{TOPIC}",))
         loop = asyncio.get_running_loop()
-        while not stop.is_set():
-            handled = 0
-            try:
-                handled = await self.drain_once()
-                if loop.time() - pruned_at >= self.prune_every_s:
-                    await asyncio.to_thread(self.prune)
-                    pruned_at = loop.time()
-            except Exception:
-                log.exception("events loop error")
-            if handled:
-                continue  # more may be waiting
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(stop.wait(), timeout=self.poll_s)
+        pruned_at: float | None = None
+
+        async def step() -> int:
+            nonlocal pruned_at
+            handled = await self.drain_once()
+            if pruned_at is None or loop.time() - pruned_at >= self.prune_every_s:
+                await asyncio.to_thread(self.prune)
+                pruned_at = loop.time()
+            return handled
+
+        loops = [work(bell, step, stop, next_due=self.next_due)]
+        await asyncio.gather(*loops, *([waker.run(stop)] if own else []))

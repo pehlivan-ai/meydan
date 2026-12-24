@@ -13,6 +13,7 @@ from datetime import datetime
 from sqlalchemy import Connection, update
 
 from meydan.runtime.tables import RuntimeTables
+from meydan.wake import wake
 
 
 def follow_up(
@@ -27,6 +28,7 @@ def follow_up(
         .where(cv.c.id == conversation_id)
         .values(follow_up_at=at, follow_up_why=why[:500] or None)
     )
+    wake(conn, "runtime")
 
 
 def drop(conn: Connection, t: RuntimeTables, conversation_id: uuid.UUID) -> bool:

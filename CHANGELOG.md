@@ -6,6 +6,36 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.107.0] - 2026-12-24
+Efficiency gains: an app that nobody writes to costs next to nothing, and an answer starts as the
+message arrives.
+
+### Efficiency gains
+| Idle, test data | Before | Now |
+|---|---|---|
+| 1 app, queries a second | 14.7 | 0.6 |
+| 20 apps on one machine, queries a second | 286 | 12 |
+| 20 apps on one machine, processor cores | 0.28 | 0.017 |
+
+### Added
+- `meydan.wake` ([docs](docs/wake.md)): loops that sleep until there is work. What writes the work
+  wakes them in the same transaction (Postgres `NOTIFY`); what waits for a time is done at that
+  time; a slow look (`fallback_s`, 30 s) finds what no wake-up told, and logs it. `wake`, `Waker`
+  and `work` are there for an app's own tables too.
+- Meydan App platforms, many apps on the same machines, are supported on purpose, at no cost to a
+  single app ([docs](docs/wake.md#meydan-app-platforms)). Cross-platform interoperability is
+  planned.
+
+### Changed
+- The runtime's worker, sender and reviews, and the bus, no longer ask the database twice a
+  second.
+- `RuntimeConfig.poll_s` and `Bus(poll_s=)` count only while wake-ups can't be heard (no
+  connection, or a pooler in transaction mode in between): then the loops look as often as before.
+- Code of yours that writes to meydan's tables itself should call `wake(conn, "runtime")` there;
+  without it the work is found within 30 s instead of half a second.
+
+No migration.
+
 ## [0.106.1] - 2026-12-24
 A fix for who is waiting, not related to integrations.
 
