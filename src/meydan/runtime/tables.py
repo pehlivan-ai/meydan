@@ -24,11 +24,13 @@ from dataclasses import dataclass
 from sqlalchemy import (
     ARRAY,
     BigInteger,
+    Boolean,
     CheckConstraint,
     Column,
     DateTime,
     Float,
     ForeignKey,
+    Identity,
     Index,
     Integer,
     LargeBinary,
@@ -67,6 +69,10 @@ COST_SOURCES = ("provider", "estimate", "mixed")
 # dead: a handler refused it for good, or it failed too often (docs/bridges.md).
 BRIDGE_EVENT_STATUSES = ("pending", "done", "ignored", "dead")
 CONNECTION_STATUSES = ("on", "off")
+# What the Meydan App said to an external system (docs/integrations.md): waiting, not read yet;
+# read: it came back from beyond it; answered: it was a question; dropped: the integration ended
+# first.
+BRIDGE_OUTGOING_STATUSES = ("waiting", "read", "answered", "dropped")
 # A subscriber's copy of a fact (meydan.bus): pending, to be handled (from next_at); running,
 # claimed until lease_until; done; dead: refused for good, or failed max_attempts times.
 EVENT_DELIVERY_STATUSES = ("pending", "running", "done", "dead")
@@ -115,6 +121,8 @@ class RuntimeTables:
     connections: Table
     connection_credentials: Table
     bridge_rejections: Table
+    bridge_outgoing: Table
+    connection_invitations: Table
     events: Table
     event_subscriptions: Table
     event_deliveries: Table
@@ -723,6 +731,10 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         now_col("next_at"),
         Column("handled_at", DateTime(timezone=True)),
         Column("last_error", Text),
+        # Said by an external system (meydan.integrations): on trial, it never reaches a handler;
+        # and the Meydan App's answer to a question or request, given again to a repeat.
+        Column("trial", Boolean, nullable=False, server_default=text("false")),
+        Column("answer", JSONB(none_as_null=True)),
         UniqueConstraint("connection", "event_id"),
         CheckConstraint(_in("status", BRIDGE_EVENT_STATUSES), name="status"),
     )
@@ -743,6 +755,13 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         # v2a: the id the sender gave to our endpoint (it is part of what they sign).
         Column("endpoint_id", String(64)),
         Column("note", Text),
+        # An integration (meydan.integrations): the message types that may pass, both ways. None: a
+        # plain connection, whose events go to the bridge's handlers.
+        Column("allow", JSONB(none_as_null=True)),
+        Column("trial", Boolean, nullable=False, server_default=text("false")),
+        Column("seen_at", DateTime(timezone=True)),  # its last proven request (to about 30 s)
+        Column("ended_at", DateTime(timezone=True)),
+        Column("ended_by", String(20)),  # meydan_app | external_system
         now_col("created_at"),
         now_col("updated_at"),
         CheckConstraint(_in("status", CONNECTION_STATUSES), name="status"),
@@ -783,6 +802,40 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
     )
     Index(f"ix_{prefix}bridge_rejections_connection_at", bridge_rejections.c.connection,
           bridge_rejections.c.at)  # fmt: skip
+    # What the Meydan App says to an external system, kept until that system reads it (it calls,
+    # always). `seq` is its cursor, so one integration's rows must commit in order (Mailbox.put).
+    bridge_outgoing = Table(
+        f"{prefix}bridge_outgoing",
+        metadata,
+        Column("seq", BigInteger, Identity(), primary_key=True),
+        Column("connection", String(64), nullable=False),
+        Column("message_id", String(255), nullable=False),
+        Column("type", String(120), nullable=False),
+        Column("data", JSONB(none_as_null=True)),  # emptied after a while (Integrations.forget)
+        Column("answer", JSONB(none_as_null=True)),
+        Column("status", String(16), nullable=False, server_default="waiting"),
+        now_col("at"),
+        Column("done_at", DateTime(timezone=True)),
+        UniqueConstraint("connection", "message_id"),
+        CheckConstraint(_in("status", BRIDGE_OUTGOING_STATUSES), name="status"),
+    )
+    Index(f"ix_{prefix}bridge_outgoing_connection_seq", bridge_outgoing.c.connection,
+          bridge_outgoing.c.seq)  # fmt: skip
+    # Codes handed to an external system so that it can connect itself: good once, for a while.
+    # Only the hash.
+    connection_invitations = Table(
+        f"{prefix}connection_invitations",
+        metadata,
+        Column("code_hash", String(64), primary_key=True),
+        Column("connection", String(64), nullable=False),
+        Column("allow", JSONB, nullable=False),
+        Column("trial", Boolean),  # None: as it was before; a new one starts on trial
+        Column("replaces", Boolean, nullable=False),
+        Column("created_by", String(200)),  # a principal as text
+        now_col("created_at"),
+        Column("expires_at", DateTime(timezone=True), nullable=False),
+        Column("used_at", DateTime(timezone=True)),
+    )
 
     # Facts and their subscribers (meydan.bus, docs/bus.md): a fact is written once where it
     # happened (`emit`, in that transaction); each subscription whose kinds and channel match gets
@@ -877,9 +930,10 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
     personal = (actors, identities, claims, conversations, participants, inbox, outbox, turns,
                 grants, audit, access_outbox, access_state, expectations, operator_reads,
                 operator_holds, notify_subscriptions, notifications, media, media_blobs,
-                media_uploads, bridge_events, events, problems)  # fmt: skip
+                media_uploads, bridge_events, bridge_outgoing, events, problems)  # fmt: skip
     data.classify(personal, data.personal())
-    data.classify((sign_ins, sessions, connection_credentials), data.secret())
+    data.classify((sign_ins, sessions, connection_credentials, connection_invitations),
+                  data.secret())  # fmt: skip
     data.classify((usage, endpoints, notify_deliveries, connections, bridge_rejections,
                    event_subscriptions, event_deliveries), data.operational())  # fmt: skip
     data.classify((templates, touchpoints), data.catalog(sim=True))
@@ -916,6 +970,8 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         connections=connections,
         connection_credentials=connection_credentials,
         bridge_rejections=bridge_rejections,
+        bridge_outgoing=bridge_outgoing,
+        connection_invitations=connection_invitations,
         events=events,
         event_subscriptions=event_subscriptions,
         event_deliveries=event_deliveries,

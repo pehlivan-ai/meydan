@@ -58,6 +58,10 @@ m = points.message(
 name, as its template when it has one (`template=None`: free-form only). The outbox keeps it
 as it went, and transcripts show the touchpoint's words.
 
+## When an external system's news brings one about
+A business's own system says "someone enrolled" and the touchpoint goes: `When("enrolled")` beside it
+is all there is to write ([integrations](integrations.md), "Touchpoints").
+
 ## The template is its copy
 `whatsapp_payload(name, language)` is the request that creates the touchpoint's WhatsApp
 template (named or numbered parameters as its words have them, the examples, quick replies and a

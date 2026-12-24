@@ -42,6 +42,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from meydan.runtime.tables import RuntimeTables
 
 if TYPE_CHECKING:
+    from meydan.integrations import Integrations
     from meydan.vault import Keyring
 
 log = logging.getLogger(__name__)
@@ -313,6 +314,7 @@ class Bridge:
             if keys:
                 self.secrets[name] = keys
         self.handlers = dict(handlers)
+        self.integrations: Integrations | None = None  # set by it: typed messages, both ways
         self.tolerance, self.attempts = tolerance, attempts
 
     def receive(
@@ -365,6 +367,9 @@ class Bridge:
             return None
         from meydan.bridge import connections
 
+        c = self.t.connections
+        if conn.scalar(select(c.c.allow.is_not(None)).where(c.c.name == connection)):
+            return None  # an integration speaks at its own door, where what it may say is checked
         return connections.credentials(conn, self.t, self.keyring, connection)
 
     def note_rejection(
@@ -386,10 +391,14 @@ class Bridge:
             )  # fmt: skip
 
     def prune(self, keep: timedelta = timedelta(days=30)) -> int:
-        """Forget rejections older than `keep` (the run loop calls it hourly)."""
+        """Forget rejections older than `keep`, and what integrations' finished messages said (the
+        run loop calls it hourly)."""
         r = self.t.bridge_rejections
         with self.engine.begin() as conn:
-            return conn.execute(delete(r).where(r.c.at < func.now() - keep)).rowcount
+            n = conn.execute(delete(r).where(r.c.at < func.now() - keep)).rowcount
+        if self.integrations is not None:
+            self.integrations.forget(keep)
+        return n
 
     # --- the worker ---
 
@@ -418,11 +427,16 @@ class Bridge:
             event = Event.of(row)
             this = b.c.id == event.id
             handler = self.handlers.get((event.connection, event.type))
+            typed = self.integrations if handler is None else None
+            if typed is not None:
+                handler = typed.handler(event.type)
             if handler is None:  # the app stopped handling this type since it arrived
                 conn.execute(update(b).where(this).values(status="ignored", handled_at=func.now()))
                 return True
             tries = event.attempts + 1
             try:
+                if typed is not None:
+                    typed.hold_for(conn, event)  # a cancel waits, or is seen here
                 with conn.begin_nested():  # the handler's writes go only if it succeeds
                     handler(conn, event)
             except PermanentError as e:
@@ -469,7 +483,7 @@ class Bridge:
         b = self.t.bridge_events
         done = conn.execute(
             update(b)
-            .where(b.c.id == event_id, b.c.status.in_(("dead", "ignored")))
+            .where(b.c.id == event_id, b.c.status.in_(("dead", "ignored")), ~b.c.trial)
             .values(status="pending", attempts=0, next_at=func.now(), handled_at=None)
         )
         return done.rowcount == 1

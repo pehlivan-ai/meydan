@@ -256,11 +256,15 @@ the old one. Keep it with the app's other secrets, not in the database it protec
 4. Outside identities claimed with proof.
 5. Outcome ledger v0.
 
+## A system you connect both ways
+
+Typed messages in both directions, connecting by an invitation, a system with no address of its own:
+[integrations](integrations.md), built on this page's tables and worker.
+
 ## Not here (yet)
 
-- Outgoing events and calls to outside systems (an outbox for them: retries, a record of each
+- Calls to an outside system at its own address (an outbox for them: retries, a record of each
   call): with the second bridge that needs them (a booking tool, through `meydan.booking`'s
   adapter). Until then a call is the app's code, with the connection's `token` (0.43).
-- Typed events: a model per event type, checked on arrival, its schema published as docs.
-- Self-service connecting across apps: the hosting platform's work.
+- Screens for connecting: the hosting platform's work.
 - A protocol for agents of other instances: later, and not necessarily an existing one.
