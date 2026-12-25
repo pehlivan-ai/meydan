@@ -6,6 +6,15 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.108.1] - 2026-12-25
+### Fixed
+- Python's garbage collection stopped the whole process to go through all the code and libraries of
+  the app. They are now left out of it (`RuntimeConfig.gc_freeze`, on): with 260,000 objects loaded,
+  the longest stop went from 128 ms to 8 ms. The stops are logged each hour
+  ([docs](docs/wake.md#shorter-stops)).
+
+No migration.
+
 ## [0.108.0] - 2026-12-25
 Conversation indexes and `last_message_at`: the time to read a conversation, or the list of them,
 no longer grows with all the messages there are.

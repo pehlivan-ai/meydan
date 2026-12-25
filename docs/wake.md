@@ -110,6 +110,17 @@ neighbours next to nothing.
 What wake does not do: share a machine fairly between apps that are busy at once, or give back an
 idle app's memory. Today those belong to the platform.
 
+## Shorter stops
+
+Python now and then stops the whole process to look for garbage, and goes through every object in
+it. Most are the app's code and libraries, there until the end. When the first runtime starts, they
+are left out of that (`RuntimeConfig.gc_freeze`, on). An app with 260,000 objects loaded: the longest
+stop went from 128 ms to 8 ms.
+
+The runtime logs the stops each hour (logger `meydan.runtime`; a warning from 100 ms). To compare
+in your own app first, run it with `gc_freeze=False` for a day. Start the runtime when the app is
+built: what is loaded later is not left out.
+
 ## Shapes borrowed
 
 With thanks: [River](https://riverqueue.com), [Graphile Worker](https://worker.graphile.org) and
