@@ -123,10 +123,9 @@ class RuntimeConfig:
     fallback_s: float = 30.0  # a slow look for what no wake-up told
     poll_s: float = 0.5  # how often they look instead while wake-ups can't be heard
     batch: int = 10
-    # Python stops the whole process to look for garbage (meydan.pauses, docs/pauses.md). What the
-    # app loaded at its start is left out of that, once, by the first runtime with True...
-    freeze_startup: bool = True
-    pauses_log_s: float = 3600.0  # ...and how long it stopped is logged this often
+    # What the app loaded at its start is left out of Python's garbage collection, which stops the
+    # whole process (docs/wake.md, "Shorter stops"). One runtime with True is enough for a process.
+    gc_freeze: bool = True
     # "Seen" and "typing…": a style name ("human", "instant", "quiet") or a Presence with numbers.
     presence: Presence | str = field(default_factory=Presence.human)
     expect_sweep_s: float = 30.0  # how often overdue expectations are closed (Runtime(expect=))

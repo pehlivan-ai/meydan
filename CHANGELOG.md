@@ -7,21 +7,11 @@ tables or APIs; the entry says how to upgrade).
 ## [Unreleased]
 
 ## [0.108.1] - 2026-12-25
-Startup objects are frozen out of garbage collection: Python stops the app for a shorter time.
-
-### Efficiency gains
-| The same work, an app with 260,000 objects loaded | Before | Now |
-|---|---|---|
-| Longest stop | 128 ms | 8 ms |
-
 ### Fixed
-- Python's garbage collector went through all the code and libraries of the app again and again,
-  and nothing else ran in the process meanwhile. What is there when the first runtime starts is now
-  left out (`RuntimeConfig.freeze_startup`, on; once for a process).
-
-### Added
-- `meydan.pauses` ([docs](docs/pauses.md)): the stops are counted, and logged each hour
-  (`RuntimeConfig.pauses_log_s`); a stop of 100 ms or more is a warning.
+- Python's garbage collection stopped the whole process to go through all the code and libraries of
+  the app. They are now left out of it (`RuntimeConfig.gc_freeze`, on): with 260,000 objects loaded,
+  the longest stop went from 128 ms to 8 ms. The stops are logged each hour
+  ([docs](docs/wake.md#shorter-stops)).
 
 No migration.
 

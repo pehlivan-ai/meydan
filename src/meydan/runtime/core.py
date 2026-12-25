@@ -28,9 +28,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import Connection, Engine, func, select
 
-from meydan import pauses
 from meydan.channels.base import Inbound, Outbound, StatusUpdate, TemplateUpdate
-from meydan.runtime import ingest
+from meydan.runtime import _gc, ingest
 from meydan.runtime.conversation import Said, transcript
 
 if TYPE_CHECKING:
@@ -276,10 +275,8 @@ class Runtime:
 
     async def run(self, stop: asyncio.Event) -> None:
         """Events (ingest, seen, the app's subscribers), worker and sender loops until `stop`
-        is set. Run as a background task, once the app is built (`freeze_startup`)."""
-        pauses.watch()
-        if self.cfg.freeze_startup:
-            pauses.freeze()
+        is set. Run as a background task, once the app is built (`gc_freeze`)."""
+        _gc.start(self.cfg.gc_freeze)
 
         waker = Waker(self.engine, poll_s=self.cfg.poll_s, fallback_s=self.cfg.fallback_s)
 
@@ -332,7 +329,7 @@ class Runtime:
             sweep(),
             forget(),
             watch(),
-            pauses.tell(stop, self.cfg.pauses_log_s),
+            _gc.tell(stop),
         )
 
     def turn_of(self, conversation_id: uuid.UUID) -> "tuple[Turn, uuid.UUID] | None":
