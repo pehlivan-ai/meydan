@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+
+## [0.109.0] - 2026-12-25
 Agents and systems can set up meydan apps more easily. This is the first step: a terminal can sign in
 to an app.
 
