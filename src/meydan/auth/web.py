@@ -62,6 +62,12 @@ class CodeTyped(BaseModel):
     code: str
 
 
+class WhoIsSignedIn(BaseModel):
+    actor_id: uuid.UUID
+    name: str | None  # display only
+    scopes: list[str]
+
+
 # A service key's request may name the person it acts for (see core.issue_service_key).
 ON_BEHALF_OF = "X-On-Behalf-Of"
 
@@ -148,6 +154,13 @@ class Auth:
                     self._set_cookie(response, self.cookie_name, token, self.cfg.session_ttl_s)
                     response.delete_cookie(sign_in_cookie)
                 return SignInStatus(status=state)
+
+        @router.get("/session")
+        def who(person: Annotated[Principal, Depends(self.signed_in)]) -> WhoIsSignedIn:
+            """Who this session belongs to (401 without one)."""
+            with self.engine.connect() as conn:
+                name = core.name_of(conn, self.t, person.actor_id)
+            return WhoIsSignedIn(actor_id=person.actor_id, name=name, scopes=sorted(person.scopes))
 
         @router.post("/sign-out", status_code=status.HTTP_204_NO_CONTENT)
         def sign_out(

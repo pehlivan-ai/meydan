@@ -63,6 +63,56 @@ Why not `expect`: a sign-in proves control of an address, a typed code checked i
 an expectation waits for a person's answer to a question. The one answer a sent code can get
 ("I didn't request a code") is matched by the same parts `expect` uses (`ref`, `replied_to`).
 
+## Sign in from a terminal
+For a person at the keyboard, and for an agent or a script that sets up an app for them. It is the
+first way above, with a terminal in the place of the browser.
+
+```
+$ meydan auth login --app https://app.example.com
+Send this code from your phone:
+
+    OPS-K7Q4XM
+
+Waiting. The code is good for 5 minutes.
+Signed in to https://app.example.com as Ayşe.
+
+$ meydan auth status
+$ meydan auth logout
+```
+
+- **The app needs nothing new:** serve `auth.routes()` under `/auth`, and keep `received` on.
+- **An agent cannot sign in alone.** It runs `login` and shows the code. The person sends it, and the
+  agent then works in the name of that person. For a program with no person behind it, use a service
+  key (`issue_service_key`).
+- **Set `confirmed_reply`.** It tells the person that somebody signed in with their number. Send only
+  a code that you asked for: who has the terminal gets the session.
+- **Where the session is:** `~/.meydan/sessions.json` (or `MEYDAN_HOME`), readable only by you. It goes
+  only to the app that gave it, over https or to your own computer.
+- **Which app:** `--app`, then `MEYDAN_APP`, then the app where you signed in last.
+
+An app can add its own commands to the same `meydan`. Each part keeps its commands next to its code,
+and `meydan.cli` only collects them:
+
+```python
+from meydan import cli
+from meydan.auth.cli import signed_in, told
+from meydan.auth.client import call
+
+
+def add(top):
+    rooms = top.add_parser("rooms", help="the rooms of this app")
+    rooms.set_defaults(run=show)
+
+
+def show(args):
+    with told():  # a failure is one plain line
+        app, token = signed_in()
+        print(call(app, "GET", "/rooms", token=token).data)
+
+
+cli.main(more=[add])
+```
+
 ## Sessions and scopes
 - **Sessions:** a random token; browsers keep it in an httpOnly, Secure, SameSite=Lax, host-only
   cookie, other clients send `Authorization: Bearer <token>`. Stored only as a SHA-256 hash;

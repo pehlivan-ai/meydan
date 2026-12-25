@@ -307,6 +307,7 @@ Each recipe is a few lines in your app. The docs have the code.
 | take events from an outside system (a payment made) and tie them to what you asked for | `meydan.bridge`, `expect.complete` | [bridges](docs/bridges.md) |
 | let the team edit what the agent knows (who a class is for, what a trial is), every change kept | `meydan.facts` | [facts](docs/facts.md) |
 | see how far each message got: delivered, seen, answered | `meydan.observe` | [observe](docs/observe.md#engagement-one-ordinal-scale-since-v012) |
+| sign in to an app from a terminal, or let an agent set it up for you | `meydan auth login` | [auth](docs/auth.md#sign-in-from-a-terminal) |
 | bring in a second WhatsApp number and watch its health | `python -m meydan.cli numbers` | [endpoints](docs/endpoints.md) |
 | send a map pin, a photo, a contact card, a link button or choices after the bubbles | `meydan.reply` attachments | [reply](docs/reply.md#attachments-what-goes-after-the-bubbles) |
 | send a file that you keep in your own storage | `meydan.media` | [media](docs/media.md) |

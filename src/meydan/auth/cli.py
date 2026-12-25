@@ -1,0 +1,116 @@
+"""`meydan auth`: sign in to an app from a terminal, by sending it a code from your phone.
+
+For the person at the keyboard, and for an agent that sets up an app for them: the agent runs
+`login` and shows the code, the person sends it. The app serves `Auth(...).routes()` under /auth.
+"""
+
+import argparse
+import os
+import sys
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+
+from meydan.auth.client import (
+    ClientError,
+    NotSignedInError,
+    Sessions,
+    UnreachableError,
+    app_url,
+    call,
+)
+
+ASK_EVERY_S = 2
+
+
+def add(top: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
+    auth = top.add_parser("auth", help="sign in to an app, from this terminal")
+    commands = auth.add_subparsers(dest="cmd", required=True)
+    for name, run, about in (
+        ("login", login, "sign in: you get a code, and send it from your phone"),
+        ("status", status, "who you are now"),
+        ("logout", logout, "end the session"),
+    ):
+        command = commands.add_parser(name, help=about)
+        command.add_argument("--app", help="the app's address (default: MEYDAN_APP, or the last)")
+        command.set_defaults(run=run)
+
+
+def signed_in(app: str | None = None) -> tuple[str, str]:
+    """The app and the session token, for a command that needs a signed-in person."""
+    sessions = Sessions()
+    chosen = _app(app, sessions)
+    return chosen, sessions.token(chosen)
+
+
+def login(args: argparse.Namespace) -> None:
+    with told():
+        sessions = Sessions()
+        app = _app(args.app, sessions)
+        try:
+            print(f"You are signed in to {app} already, as {_who(app, sessions.token(app))}.")
+            return
+        except NotSignedInError:
+            pass
+        started = call(app, "POST", "/auth/sign-in")
+        minutes = round(started.data["expires_in_s"] / 60)
+        print(f"Send this code from your phone:\n\n    {started.data['code']}\n")
+        if started.data.get("link"):
+            print(f"Or open: {started.data['link']}\n")
+        print(f"Waiting. The code is good for {minutes} minutes.", flush=True)
+        token = _wait(app, started.cookies, started.data["expires_in_s"])
+        sessions.keep(app, token)
+        print(f"Signed in to {app} as {_who(app, token)}.")
+
+
+def status(args: argparse.Namespace) -> None:
+    with told():
+        app, token = signed_in(args.app)
+        print(f"{_who(app, token)}, signed in to {app}")
+
+
+def logout(args: argparse.Namespace) -> None:
+    with told():
+        app, token = signed_in(args.app)
+        with suppress(NotSignedInError):  # It ended before: only the token here is left.
+            call(app, "POST", "/auth/sign-out", token=token)
+        Sessions().drop(app)
+        print(f"Signed out of {app}.")
+
+
+def _wait(app: str, secret: dict[str, str], seconds: int) -> str:
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        time.sleep(ASK_EVERY_S)
+        try:
+            answer = call(app, "GET", "/auth/sign-in", cookies=secret)
+        except UnreachableError:
+            continue  # The code stays good while the network is away.
+        if answer.data["status"] == "signed_in":
+            return next(value for name, value in answer.cookies.items() if name not in secret)
+        if answer.data["status"] == "expired":
+            break
+    raise ClientError("Nobody sent the code in time. Run: meydan auth login")
+
+
+def _who(app: str, token: str) -> str:
+    person = call(app, "GET", "/auth/session", token=token).data
+    return person["name"] or person["actor_id"]
+
+
+def _app(typed: str | None, sessions: Sessions) -> str:
+    chosen = typed or os.environ.get("MEYDAN_APP") or sessions.current()
+    if not chosen:
+        raise ClientError("Which app? Add --app, for example --app https://app.example.com")
+    return app_url(chosen)
+
+
+@contextmanager
+def told() -> Iterator[None]:
+    """A failure is one plain line and exit code 1, not a traceback."""
+    try:
+        yield
+    except ClientError as error:
+        sys.exit(str(error))
+    except KeyboardInterrupt:
+        sys.exit("Stopped.")
