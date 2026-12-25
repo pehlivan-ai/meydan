@@ -190,7 +190,7 @@ def identities_of(conn: Connection, t: RuntimeTables, actor_id: uuid.UUID) -> li
 
 
 def _merge(conn: Connection, t: RuntimeTables, source: uuid.UUID, target: uuid.UUID) -> None:
-    p, r, h = t.participants, t.operator_reads, t.operator_holds
+    p, r, h, cv = t.participants, t.operator_reads, t.operator_holds, t.conversations
     for table in (t.inbox, t.outbox, t.turns):
         conn.execute(update(table).where(table.c.conversation_id == source)
                      .values(conversation_id=target))  # fmt: skip
@@ -209,7 +209,10 @@ def _merge(conn: Connection, t: RuntimeTables, source: uuid.UUID, target: uuid.U
         conn.execute(delete(h).where(h.c.conversation_id == target))
         conn.execute(update(h).where(h.c.conversation_id == source).values(conversation_id=target))
     conn.execute(delete(h).where(h.c.conversation_id == source))
-    conn.execute(delete(t.conversations).where(t.conversations.c.id == source))
+    newest = select(cv.c.last_message_at).where(cv.c.id == source).scalar_subquery()
+    conn.execute(update(cv).where(cv.c.id == target)
+                 .values(last_message_at=func.greatest(cv.c.last_message_at, newest)))  # fmt: skip
+    conn.execute(delete(cv).where(cv.c.id == source))
     from meydan.bus import emit  # here: meydan.bus imports the runtime's tables
 
     wake(conn, "runtime")  # what waited in both waits in one now

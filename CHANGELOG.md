@@ -6,6 +6,46 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.108.0] - 2026-12-25
+Conversation indexes and `last_message_at`: the time to read a conversation, or the list of them,
+no longer grows with all the messages there are.
+
+### Efficiency gains
+| Test data, milliseconds | Before | Now |
+|---|---|---|
+| The list, 200 rows: 500 conversations, 10,000 messages | 313 | 19 |
+| The list, 200 rows: 2,000 conversations, 100,000 messages | more than 15,000 | 28 |
+| The list, 200 rows: 10,000 conversations, 600,000 messages | more than 15,000 | 31 |
+| What was said in one conversation: 600,000 messages in all | 57 | 0.4 |
+
+### Added
+- Indexes on the inbox (conversation and time, sender, time) and on the outbox (conversation and
+  time). Before, every turn that read what was said went through all messages.
+- `conversations.last_message_at`: when the last message, either way, was stored. It is written in
+  the same statement as the conversation's version, and the list is ordered by it
+  ([docs](docs/conversations.md#how-the-list-stays-fast)).
+- `conversations.changed(message_at=)`, for code that stores a message itself.
+
+### Changed
+- `GET /operator/conversations` keeps the order of `query.conversations`. A draft that waits for
+  a review now moves its conversation up there too, as in `GET /observe/conversations`.
+
+### Upgrade
+Generate a migration before you run this version: one column, five indexes. Then add this to it,
+after the indexes. Without it, all old conversations have the time of the migration:
+
+```sql
+UPDATE meydan_conversations c SET last_message_at = coalesce(greatest(
+  (SELECT max(received_at) FROM meydan_inbox m WHERE m.conversation_id = c.id),
+  (SELECT max(created_at) FROM meydan_outbox m WHERE m.conversation_id = c.id)), c.created_at);
+```
+
+- The version before this one runs on the new tables, but does not write the column. If it still
+  receives messages after the migration, run the statement once more when it has stopped.
+- A plain `CREATE INDEX` stops writes to the table while it runs. With many messages, build the
+  four on the inbox and the outbox with `CREATE INDEX CONCURRENTLY` (Alembic:
+  `postgresql_concurrently=True`, in an `autocommit_block()`).
+
 ## [0.107.0] - 2026-12-24
 Efficiency gains: an app that nobody writes to costs next to nothing, and an answer starts as the
 message arrives.

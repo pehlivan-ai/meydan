@@ -26,6 +26,22 @@ An app may serve only some of the operator's parts and keep the rest its own way
 "presence"})`. The parts are `list`, `row`, `summary`, `desk`, `presence`, `read`, `takeover`,
 `handback` and `messages`. A name that isn't one of them raises.
 
+## How the list stays fast
+
+A conversation keeps the time of its last message, `last_message_at`. It is written in the same
+transaction as the message, so it is never late. The list takes its newest rows from the
+conversations alone, then looks into the messages of only those rows.
+
+| You want to | Use | Why |
+|---|---|---|
+| show the newest conversations | `query.conversations`, or order by `last_message_at` | no message is read to put them in order |
+| store a message with code of your own | `changed(conn, t, id, MESSAGE, data, message_at=stored_at)` | without `message_at` the conversation does not move up |
+| show a number for each conversation in the list | count only for the rows on the screen | the cost stays that of one page |
+| report on past months | a table of your own with one row for each day | a finished day does not change; it is counted once |
+
+A materialized view does not fit a live list: it shows the past until it is refreshed, and each
+refresh reads everything again.
+
 ## The parts
 
 | Your screen needs | Part | Scope |
