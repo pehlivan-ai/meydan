@@ -12,6 +12,9 @@ dependencies = [
     "pydantic-settings>=2",
 ]
 
+[project.scripts]
+meydan = "meydan.cli:main"
+
 [project.optional-dependencies]
 # primitives: optional parts an app takes only if it needs them
 booking = [

@@ -435,6 +435,11 @@ def principal(conn: Connection, t: RuntimeTables, token: str, audience: str) -> 
     return Principal(row.actor_id, row.id, audience, scopes_of(conn, t, row.actor_id), service)
 
 
+def name_of(conn: Connection, t: RuntimeTables, actor_id: uuid.UUID) -> str | None:
+    """What to call the person on a screen. Never a key: two actors can have the same name."""
+    return conn.scalar(select(t.actors.c.name).where(t.actors.c.id == actor_id))
+
+
 def sign_out(conn: Connection, t: RuntimeTables, token: str) -> None:
     ss = t.sessions
     conn.execute(

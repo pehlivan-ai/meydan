@@ -1,4 +1,8 @@
-"""meydan's operator CLI: our own numbers and email addresses.
+"""meydan's commands: sign in to an app, and look after our own numbers and email addresses.
+
+    meydan auth login --app https://app.example.com
+    meydan auth status
+    meydan auth logout
 
     python -m meydan.cli numbers list --account WABA_ID
     python -m meydan.cli numbers add --account WABA_ID --cc 90 --number 5551234567 --name "Brand"
@@ -27,15 +31,20 @@ import asyncio
 import getpass
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Iterable, Sequence
+from typing import TYPE_CHECKING
 
-from meydan.channels.base import EndpointUpdate
-from meydan.runtime.endpoints import checks_of, worst
+from meydan.auth import cli as auth_cli
+
+if TYPE_CHECKING:
+    from meydan.channels.base import EndpointUpdate
 
 PROFILE_FIELDS = ("about", "address", "description", "email", "vertical")
 
 
-def _show(u: EndpointUpdate) -> None:
+def _show(u: "EndpointUpdate") -> None:
+    from meydan.runtime.endpoints import checks_of, worst
+
     checks = checks_of(u.details)
     display = u.display if u.display != u.address.value else ""
     head = [u.address.value, display or "", u.name or "", u.status or "", u.quality or ""]
@@ -56,7 +65,16 @@ def _cloud(args: argparse.Namespace):
     return WhatsAppCloud(token, api_version=args.api_version)
 
 
-async def _numbers(args: argparse.Namespace) -> None:
+def _numbers(args: argparse.Namespace) -> None:
+    from meydan.channels.whatsapp import GraphError
+
+    try:
+        asyncio.run(_ask_numbers(args))
+    except GraphError as e:
+        sys.exit(f"Graph API: {e}")
+
+
+async def _ask_numbers(args: argparse.Namespace) -> None:
     cloud = _cloud(args)
     try:
         if args.cmd == "list":
@@ -143,12 +161,19 @@ def _data(args: argparse.Namespace) -> None:
         engine.dispose()
 
 
-def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="python -m meydan.cli", description=__doc__.split("\n")[0])
+# Adds one topic with its commands, and says what runs them: `set_defaults(run=...)`.
+AddTopic = Callable[["argparse._SubParsersAction[argparse.ArgumentParser]"], None]
+
+
+def parser(more: Iterable[AddTopic] = ()) -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="meydan", description=__doc__.split("\n")[0])
     p.add_argument("--api-version", default="v25.0")
     top = p.add_subparsers(dest="area", required=True)
+    for add_topic in (auth_cli.add, *more):
+        add_topic(top)
 
     numbers = top.add_parser("numbers", help="WhatsApp numbers of a business account")
+    numbers.set_defaults(run=_numbers)
     n = numbers.add_subparsers(dest="cmd", required=True)
     n.add_parser("list").add_argument("--account", required=True, help="WABA id")
     add = n.add_parser("add")
@@ -174,6 +199,7 @@ def parser() -> argparse.ArgumentParser:
     copy.add_argument("target")
 
     email = top.add_parser("email", help="our email addresses")
+    email.set_defaults(run=_email)
     e = email.add_subparsers(dest="cmd", required=True)
     check = e.add_parser("check", help="MX, SPF, DKIM, DMARC of each address's domain")
     check.add_argument("address", nargs="+")
@@ -181,6 +207,7 @@ def parser() -> argparse.ArgumentParser:
     check.add_argument("--nameserver", help="ask this DNS server (e.g. behind a VPN)")
 
     dat = top.add_parser("data", help="the role a simulation reads through (meydan.data)")
+    dat.set_defaults(run=_data)
     d = dat.add_subparsers(dest="cmd", required=True)
     for name in ("sync", "open", "close"):
         c = d.add_parser(name)
@@ -193,19 +220,10 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: Sequence[str] | None = None) -> None:
-    args = parser().parse_args(argv)
-    if args.area == "data":
-        _data(args)
-    elif args.area == "numbers":
-        from meydan.channels.whatsapp import GraphError
-
-        try:
-            asyncio.run(_numbers(args))
-        except GraphError as e:
-            sys.exit(f"Graph API: {e}")
-    else:
-        _email(args)
+def main(argv: Sequence[str] | None = None, more: Iterable[AddTopic] = ()) -> None:
+    """`more`: an app's own topics, beside meydan's, in one command (docs/auth.md)."""
+    args = parser(more).parse_args(argv)
+    args.run(args)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,21 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+Agents and systems can set up meydan apps more easily. This is the first step: a terminal can sign in
+to an app.
+
+### Added
+- `meydan auth login`, `status` and `logout`: sign in to an app from a terminal. You get a code and
+  send it from your phone, as in the browser. No password, and no key to copy
+  ([docs](docs/auth.md#sign-in-from-a-terminal)).
+- The command `meydan`, installed with the package. `python -m meydan.cli` still works.
+- An app can put its own commands beside these: `meydan.cli.main(more=[...])`.
+- `GET /auth/session`: who this session belongs to.
+
+### Changed
+- `meydan.auth` loads the database driver only when an app uses it. The terminal side needs no extra.
+
+No migration.
 
 ## [0.108.1] - 2026-12-25
 ### Fixed
