@@ -923,7 +923,7 @@ wheels = [
 
 [[package]]
 name = "meydan"
-version = "0.108.1"
+version = "0.108.0"
 source = { editable = "." }
 dependencies = [
     { name = "pydantic" },

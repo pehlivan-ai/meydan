@@ -6,25 +6,6 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
-## [0.108.1] - 2026-12-25
-Startup objects are frozen out of garbage collection: Python stops the app for a shorter time.
-
-### Efficiency gains
-| The same work, an app with 260,000 objects loaded | Before | Now |
-|---|---|---|
-| Longest stop | 128 ms | 8 ms |
-
-### Fixed
-- Python's garbage collector went through all the code and libraries of the app again and again,
-  and nothing else ran in the process meanwhile. What is there when the first runtime starts is now
-  left out (`RuntimeConfig.freeze_startup`, on; once for a process).
-
-### Added
-- `meydan.pauses` ([docs](docs/pauses.md)): the stops are counted, and logged each hour
-  (`RuntimeConfig.pauses_log_s`); a stop of 100 ms or more is a warning.
-
-No migration.
-
 ## [0.108.0] - 2026-12-25
 Conversation indexes and `last_message_at`: the time to read a conversation, or the list of them,
 no longer grows with all the messages there are.
