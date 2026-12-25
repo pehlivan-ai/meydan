@@ -19,9 +19,10 @@ tied to each person's stream, said only when it changes, and the name is the ser
 import logging
 import uuid
 from collections.abc import Iterable
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Connection, Engine, select, update
+from sqlalchemy import Connection, Engine, func, select, update
 
 from meydan import live
 
@@ -69,16 +70,21 @@ def changed(
     conversation_id: uuid.UUID,
     name: str,
     data: dict[str, Any] | None = None,
+    *,
+    message_at: datetime | None = None,
 ) -> live.Event:
     """Raise the conversation's version and publish `name` with it, in this transaction.
+    `message_at`: when a message was stored in it, which moves it up in the list.
 
     Call it only where the transaction is short: the version's row stays locked until commit
     (a turn publishes at its commit stage, never while the model thinks)."""
     cv = t.conversations
+    values: dict[str, Any] = {"version": cv.c.version + 1}
+    if message_at is not None:  # never back: another transaction may have stored a newer one
+        values["last_message_at"] = func.greatest(cv.c.last_message_at, message_at)
     version = conn.scalar(
-        update(cv).where(cv.c.id == conversation_id).values(version=cv.c.version + 1)
-        .returning(cv.c.version)
-    )  # fmt: skip
+        update(cv).where(cv.c.id == conversation_id).values(values).returning(cv.c.version)
+    )
     if version is None:
         raise LookupError(f"no conversation {conversation_id}")
     return live.publish(conn, name, data, key=conversation_id, version=version)
@@ -92,11 +98,12 @@ def statuses(conn: Connection, t: "RuntimeTables", rows: Iterable[Any]) -> None:
 
 
 def out_line(conn: Connection, t: "RuntimeTables", row: Any) -> None:
-    """A message of ours queued (RETURNING id, conversation_id, status, author, turn_id)."""
+    """A message of ours queued (RETURNING id, conversation_id, status, author, turn_id,
+    created_at)."""
     changed(conn, t, row.conversation_id, MESSAGE, {
         "message": f"out:{row.id}", "direction": "out", "author": row.author,
         "status": row.status, "turn": str(row.turn_id) if row.turn_id else None,
-    })  # fmt: skip
+    }, message_at=row.created_at)  # fmt: skip
 
 
 def thinking(engine: Engine, conversation_id: uuid.UUID, turn_id: uuid.UUID) -> None:

@@ -162,8 +162,9 @@ class ConversationRow(BaseModel):
     review: bool = False
 
 
-def _peer(t: RuntimeTables):
-    """conversation -> the peer's actor, name and one address (a phone number first)."""
+def _peer(t: RuntimeTables, among):
+    """conversation -> the peer's actor, name and one address (a phone number first), for the
+    conversations whose ids `among` selects."""
     p, c, a, ident = t.participants, t.claims, t.actors, t.identities
     return (
         select(
@@ -179,7 +180,7 @@ def _peer(t: RuntimeTables):
             and_(c.c.identity_id == p.c.identity_id, c.c.state == "active", c.c.valid_to.is_(None)),
         )
         .outerjoin(a, a.c.id == c.c.actor_id)
-        .where(p.c.role == "peer")
+        .where(p.c.role == "peer", p.c.conversation_id.in_(among))
         .order_by(p.c.conversation_id, (ident.c.scheme != "tel"), p.c.joined_at)
         .ext(distinct_on(p.c.conversation_id))
         .subquery()
@@ -209,37 +210,39 @@ def conversations(
     visibility: Visibility = NEED_TO_KNOW,
     only: uuid.UUID | None = None,
 ) -> list[ConversationRow]:
-    cv, i, o, tu = t.conversations, t.inbox, t.outbox, t.turns
-    peer = _peer(t)
-    of_inbox = i.c.conversation_id == cv.c.id
-    of_turns = tu.c.conversation_id == cv.c.id
-    last_in = select(func.max(i.c.received_at)).where(of_inbox).scalar_subquery()
-    last_out = (
-        select(func.max(o.c.created_at)).where(o.c.conversation_id == cv.c.id).scalar_subquery()
+    cv, i, tu = t.conversations, t.inbox, t.turns
+    # The page first, from the conversations alone; only its rows are looked into. Newest first
+    # by the last message either way (what the row shows), not only theirs: a message or template
+    # we sent moves the conversation up, as in WhatsApp's own list.
+    chosen = select(cv.c.id, cv.c.channel, cv.c.version, cv.c.last_message_at)
+    if not visibility.sees(who, "all_conversations"):
+        chosen = chosen.where(cv.c.id.in_(_own_conversations(t, who.actor_id)))
+    if only is not None:
+        chosen = chosen.where(cv.c.id == only)
+    page = (
+        chosen.order_by(cv.c.last_message_at.desc(), cv.c.id.desc())
+        .limit(min(limit, 200))
+        .cte("page")
     )
+    peer = _peer(t, select(page.c.id))
+    of_inbox = i.c.conversation_id == page.c.id
+    of_turns = tu.c.conversation_id == page.c.id
     q = (
         select(
-            cv.c.id,
-            cv.c.channel,
-            cv.c.version,
+            page.c.id,
+            page.c.channel,
+            page.c.version,
             peer.c.actor_id,
             peer.c.name,
             peer.c.address,
-            last_in.label("last_at"),
+            select(func.max(i.c.received_at)).where(of_inbox).scalar_subquery().label("last_at"),
             select(func.count()).where(of_inbox).scalar_subquery().label("messages_in"),
             select(func.count()).where(of_turns).scalar_subquery().label("turns"),
             select(func.sum(tu.c.cost_usd)).where(of_turns).scalar_subquery().label("cost"),
         )
-        .outerjoin(peer, peer.c.conversation_id == cv.c.id)
-        # Newest first by the last message either way (what the row shows), not only theirs: a
-        # message or template we sent moves the conversation up, as in WhatsApp's own list.
-        .order_by(func.greatest(last_in, last_out).desc().nulls_last(), cv.c.id.desc())
-        .limit(min(limit, 200))
+        .outerjoin(peer, peer.c.conversation_id == page.c.id)
+        .order_by(page.c.last_message_at.desc(), page.c.id.desc())
     )
-    if not visibility.sees(who, "all_conversations"):
-        q = q.where(cv.c.id.in_(_own_conversations(t, who.actor_id)))
-    if only is not None:
-        q = q.where(cv.c.id == only)
     costs = visibility.sees(who, "costs")
     rows = [
         ConversationRow(

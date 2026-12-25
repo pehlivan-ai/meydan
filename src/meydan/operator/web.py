@@ -176,9 +176,7 @@ def routes(
     async def conversations(person: reads, limit: int = 100) -> list[OperatorRow]:
         """The conversations, newest first, with this reader's unread count and any takeover."""
         found = await run_in_threadpool(tx, lambda c: rows_of(c, person, min(limit, 200)))
-        out = shaped(*found)
-        out.sort(key=lambda d: d.last_message_at or d.last_at or datetime.min, reverse=True)
-        return out
+        return shaped(*found)
 
     @router.get("/conversations/{conversation_id}")
     async def conversation(person: reads, conversation_id: uuid.UUID) -> OperatorRow:

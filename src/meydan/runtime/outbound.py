@@ -51,7 +51,8 @@ def queue_fallback(conn: Connection, t: Any, row: dict[str, Any]) -> bool:
             to=row["to"], turn_id=row["turn_id"], seq=row["seq"], message=fallback,
             ref=fallback.get("ref"), author=row["author"], author_actor_id=row["author_actor_id"],
             created_at=_clock(), next_attempt_at=_clock(),
-        ).returning(o.c.id, o.c.conversation_id, o.c.status, o.c.author, o.c.turn_id)
+        ).returning(o.c.id, o.c.conversation_id, o.c.status, o.c.author, o.c.turn_id,
+                    o.c.created_at)
     ).one()  # fmt: skip
     conversations.out_line(conn, t, queued)
     forget_fallback(conn, t, o.c.id == row["id"])
@@ -192,7 +193,8 @@ class Outbox(_Part):
         for row in rows:  # one statement per row: `next_attempt_at` may be a SQL expression
             queued = conn.execute(
                 insert(o).values(row)
-                .returning(o.c.id, o.c.conversation_id, o.c.status, o.c.author, o.c.turn_id)
+                .returning(o.c.id, o.c.conversation_id, o.c.status, o.c.author, o.c.turn_id,
+                    o.c.created_at)
             ).one()  # fmt: skip
             conversations.out_line(conn, self.t, queued)
         return turn_id

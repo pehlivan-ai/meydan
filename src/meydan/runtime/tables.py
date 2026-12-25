@@ -219,7 +219,15 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         # Raised with every change a watcher sees (meydan.conversations.changed): a snapshot
         # carries it, each live event its new value, so a watcher keeps only what is newer.
         Column("version", BigInteger, nullable=False, server_default="0"),
+        # When the last message, either way, was stored: raised with the version
+        # (meydan.conversations.changed), so the list is ordered without reading any message.
+        now_col("last_message_at"),
         CheckConstraint(_in("kind", CONVERSATION_KINDS), name="kind"),
+    )
+    Index(
+        f"ix_{prefix}conversations_last_message",
+        conversations.c.last_message_at,
+        conversations.c.id,
     )
     Index(
         f"uq_{prefix}conversations_thread",
@@ -287,6 +295,10 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         # Idempotent Receiver: channels deliver at least once.
         UniqueConstraint("channel", "message_id"),
     )
+    # A conversation's messages (every turn reads them), a person's, and the latest of all.
+    Index(f"ix_{prefix}inbox_conversation", inbox.c.conversation_id, inbox.c.received_at)
+    Index(f"ix_{prefix}inbox_sender", inbox.c.sender_identity_id)
+    Index(f"ix_{prefix}inbox_received", inbox.c.received_at)
     Index(
         f"ix_{prefix}inbox_unprocessed",
         inbox.c.conversation_id,
@@ -337,6 +349,7 @@ def define_tables(metadata: MetaData, prefix: str = "meydan_") -> RuntimeTables:
         now_col("updated_at"),
         CheckConstraint(_in("status", OUTBOX_STATUSES), name="status"),
     )
+    Index(f"ix_{prefix}outbox_conversation", outbox.c.conversation_id, outbox.c.created_at)
     Index(
         f"ix_{prefix}outbox_pending",
         outbox.c.conversation_id,

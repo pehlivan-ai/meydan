@@ -102,7 +102,7 @@ class Receiver(_Part):
                 pg_insert(self.t.inbox)
                 .values(row)
                 .on_conflict_do_nothing()
-                .returning(self.t.inbox.c.id)
+                .returning(self.t.inbox.c.id, self.t.inbox.c.received_at)
             )
             inserted = conn.execute(stmt).all()  # rowcount is unreliable with ON CONFLICT
             new += len(inserted)
@@ -116,7 +116,7 @@ class Receiver(_Part):
                     release_window(conn, self.t, routed.conversation_id, routed.actor_id)
                 conversations.changed(conn, self.t, routed.conversation_id, conversations.MESSAGE, {
                     "message": f"in:{inserted[0][0]}", "direction": "in", "author": "person",
-                })  # fmt: skip
+                }, message_at=inserted[0].received_at)  # fmt: skip
                 for observe in self.on_receive:
                     observe(conn, m, routed)
                 if not self._intercept(conn, m, routed, inserted[0][0]):
