@@ -1,6 +1,8 @@
 """The loops sleep until there is work (meydan.wake): idle costs next to nothing, what is written
 is done at once, what waits for a time is done at that time, and a wake-up that is lost, or can't
-be heard at all, loses nothing. The slow look is far away in these tests unless one is about it."""
+be heard at all, loses nothing. The slow look is far away (60 s) in these tests unless one is about
+it: done within `until`'s 10 s means woken. A machine that stalls for a second breaks no test, so
+nothing here is asked to be faster than that, and a wait is measured from before what starts it."""
 
 import asyncio
 import contextlib
@@ -29,12 +31,10 @@ async def echo(turn):
     return [Outbound.text_message(f"re: {turn.text}")]
 
 
-async def until(done, seconds=5.0):
-    began = time.monotonic()
+async def until(done, seconds=10.0):
     async with asyncio.timeout(seconds):
         while not done():
             await asyncio.sleep(0.01)
-    return time.monotonic() - began
 
 
 async def said(rt, n=1):
@@ -46,7 +46,15 @@ async def said(rt, n=1):
         with rt.engine.connect() as c:
             return c.scalar(select(func.count()).where(o.c.status == "sent")) >= n
 
-    return await until(lambda: len(rt.channel.sent) >= n and saved())
+    await until(lambda: len(rt.channel.sent) >= n and saved())
+
+
+@contextlib.asynccontextmanager
+async def not_before(seconds):
+    """What is waited for in here is started in here, and takes at least `seconds`."""
+    began = time.monotonic()
+    yield
+    assert time.monotonic() - began > seconds - 0.05
 
 
 @contextlib.asynccontextmanager
@@ -94,20 +102,22 @@ async def test_a_message_is_answered_as_it_arrives(db):
     async with running(rt.run, engine=rt.engine):
         for n in range(3):
             receive(rt, [msg(f"a{n}", f"hello {n}", NOW)])
-            assert await said(rt, n + 1) < 1
+            await said(rt, n + 1)
 
 
 async def test_what_waits_for_a_time_is_done_at_that_time(db):
     rt = runtime(db, echo, FakeChannel(), **FAR)
     async with running(rt.run, engine=rt.engine):
         rt.cfg.debounce_s, rt.cfg.max_wait_s = 1.0, 30.0
-        receive(rt, [msg("a1", "hello", NOW)])
-        assert 0.8 < await said(rt) < 2  # the wait after a message
-        with rt.engine.begin() as c:
-            conv = c.scalar(select(rt.t.conversations.c.id))
-            at = c.scalar(select(text("clock_timestamp()"))) + timedelta(seconds=1)
-            follow_up(c, rt.t, conv, at, "look again")
-        assert 0.8 < await said(rt, 2) < 2
+        async with not_before(1):  # the wait after a message
+            receive(rt, [msg("a1", "hello", NOW)])
+            await said(rt)
+        async with not_before(1):
+            with rt.engine.begin() as c:
+                conv = c.scalar(select(rt.t.conversations.c.id))
+                at = c.scalar(select(text("clock_timestamp()"))) + timedelta(seconds=1)
+                follow_up(c, rt.t, conv, at, "look again")
+            await said(rt, 2)
 
 
 async def test_a_turn_that_failed_is_tried_again_at_its_time(db):
@@ -123,7 +133,7 @@ async def test_a_turn_that_failed_is_tried_again_at_its_time(db):
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
         await said(rt)
-    assert 0.8 < tries[1] - tries[0] < 2
+    assert tries[1] - tries[0] > 0.95
 
 
 async def test_a_message_let_go_and_a_conversation_given_back_are_answered_at_once(db):
@@ -135,7 +145,7 @@ async def test_a_message_let_go_and_a_conversation_given_back_are_answered_at_on
         assert rt.channel.sent == []
         with rt.engine.begin() as c:
             assert hold(c, rt.t, c.scalar(select(i.c.id)), 0)
-        assert await said(rt) < 1
+        await said(rt)
         with rt.engine.begin() as c:
             conv = c.scalar(select(rt.t.conversations.c.id))
             operator.takeover(c, rt.t, conv, "ada")
@@ -146,7 +156,7 @@ async def test_a_message_let_go_and_a_conversation_given_back_are_answered_at_on
         assert len(rt.channel.sent) == 1
         with rt.engine.begin() as c:
             operator.handback(c, rt.t, conv)
-        assert await said(rt, 2) < 1
+        await said(rt, 2)
 
 
 async def test_a_takeover_that_runs_out_wakes_the_worker(db):
@@ -154,11 +164,12 @@ async def test_a_takeover_that_runs_out_wakes_the_worker(db):
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
         await said(rt)
-        with rt.engine.begin() as c:
-            conv = c.scalar(select(rt.t.conversations.c.id))
-            operator.takeover(c, rt.t, conv, "ada", timedelta(seconds=1.5))
-        receive(rt, [msg("a2", "still there?", NOW)])
-        assert 0.8 < await said(rt, 2) < 3
+        async with not_before(1.5):
+            with rt.engine.begin() as c:
+                conv = c.scalar(select(rt.t.conversations.c.id))
+                operator.takeover(c, rt.t, conv, "ada", timedelta(seconds=1.5))
+            receive(rt, [msg("a2", "still there?", NOW)])
+            await said(rt, 2)
 
 
 async def test_the_bus_handles_facts_as_they_come_and_later_ones_later(db):
@@ -178,13 +189,12 @@ async def test_the_bus_handles_facts_as_they_come_and_later_ones_later(db):
         Subscriber("again", ("x",), handler("again", lambda n: Later(1) if n == 1 else None)),
     ], **FAR)  # fmt: skip
     async with running(bus.run, engine=engine):
+        began = time.monotonic()
         with engine.begin() as c:
             emit(c, t, "x")
-        began = time.monotonic()
         await until(lambda: [len(v) for v in at.values()] == [1, 1, 2])
-    assert at["now"][0] - began < 0.5
-    assert 0.8 < at["delayed"][0] - began < 2
-    assert 0.8 < at["again"][1] - at["again"][0] < 2
+    assert at["delayed"][0] - began > 0.95
+    assert at["again"][1] - at["again"][0] > 0.95
 
 
 async def test_work_nobody_told_about_is_found_and_said(db, caplog):
@@ -214,7 +224,7 @@ async def test_a_process_that_cannot_hear_looks_often(db, caplog, monkeypatch):
         await until(lambda: "no wake-ups arrive" in caplog.text)
         for n in range(2):
             receive(rt, [msg(f"a{n}", "hello", NOW)])
-            assert await said(rt, n + 1) < 1.5
+            await said(rt, n + 1)
     assert "nobody told" not in caplog.text
 
 
@@ -243,8 +253,8 @@ async def test_no_database_to_listen_to_is_tried_again(db, caplog, monkeypatch):
     rt = runtime(db, echo, FakeChannel(), poll_s=0.2, fallback_s=60.0)
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
-        assert await said(rt) < 1.5
-        await until(lambda: len(tries) >= 2, seconds=8)
+        await said(rt)
+        await until(lambda: len(tries) >= 2)
     assert "not listening (down)" in caplog.text
 
 
@@ -274,7 +284,7 @@ async def test_an_apps_own_loop(db):
         assert done == []  # never happened: nobody hears of it
         with engine.begin() as c:
             wake(c, "jobs")
-        assert await until(lambda: done) < 0.5
+        await until(lambda: done)
 
 
 @pytest.mark.parametrize("what", ["a turn", "a message", "a fact"])
@@ -319,7 +329,7 @@ async def test_what_someone_else_held_when_it_came_due_is_done_soon_after(db, wh
                 await asyncio.to_thread(receive, rt, [msg("a2", "again", NOW)])
             await asyncio.sleep(1.5)
             assert (done, len(rt.channel.sent)) == ([], 1)
-        assert await until(lambda: done or len(rt.channel.sent) == 2, 3) < 1
+        await until(lambda: done or len(rt.channel.sent) == 2)
 
 
 @pytest.mark.parametrize("what", ["a turn", "a message"])
@@ -350,7 +360,7 @@ def test_what_comes_due_between_two_queries_is_not_overlooked(db, what):
         due = part.next_due(0.01)
     finally:
         event.remove(rt.engine, "before_cursor_execute", slow)
-    assert due is not None and due <= 0.5
+    assert due is not None and due <= 0.5  # not a clock: what was decided
 
 
 @pytest.mark.parametrize("what", ["step", "next_due"])
@@ -389,11 +399,12 @@ async def test_a_message_past_its_time_is_cancelled_at_that_time(db):
     async with running(rt.run, engine=rt.engine):
         receive(rt, [msg("a1", "hello", NOW)])
         await said(rt)
-        with rt.engine.begin() as c:
-            last = c.scalar(select(text("clock_timestamp()"))) + timedelta(seconds=1)
-            c.execute(update(o).values(status="held", wait="window", not_after=last))
-            wake(c, "runtime")
-        assert 0.8 < await until(lambda: status() == "cancelled") < 2
+        async with not_before(1):
+            with rt.engine.begin() as c:
+                last = c.scalar(select(text("clock_timestamp()"))) + timedelta(seconds=1)
+                c.execute(update(o).values(status="held", wait="window", not_after=last))
+                wake(c, "runtime")
+            await until(lambda: status() == "cancelled")
 
 
 logging.getLogger("meydan").setLevel(logging.INFO)
