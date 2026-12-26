@@ -5,6 +5,20 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Added
+- [Integrations](docs/integrations.md#which-address) say which address is safe, and hold to it.
+  `routes(url=...)` and the Python client take `https`, and `http` only for this machine or a name
+  without a dot (a neighbour on the same private network). Anything else fails when the app starts,
+  not on the day someone connects. The rule is on the invitation page, for every language.
+
+### Changed
+- An app without `url` that is reached by `http` at a public name no longer shows the invitation: it
+  would have named an address that is not safe. Give `routes` its `url`.
+
+### Fixed
+- The Python client never follows a redirect, whatever HTTP client it is given.
+
+No migration.
 
 ## [0.109.0] - 2026-12-25
 Agents and systems can set up meydan apps more easily. This is the first step: a terminal can sign in

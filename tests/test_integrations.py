@@ -531,14 +531,15 @@ def test_each_layer_knows_only_the_ones_below():
     """The order that keeps a new protocol, door or app from touching the rest."""
     here = Path(__file__).parent.parent / "src/meydan/integrations"
     below = {
+        "address": set(),
         "errors": set(),
         "protocol": set(),
         "peers": {"errors"},
         "mailbox": set(),
         "core": {"errors", "protocol", "peers", "mailbox"},
         "page": {"protocol"},
-        "web": {"errors", "core", "mailbox", "page"},
-        "client": {"errors", "protocol"},
+        "web": {"address", "errors", "core", "mailbox", "page"},
+        "client": {"address", "errors", "protocol"},
         "touchpoints": {"core", "errors", "protocol"},  # on top: nothing below knows of it
     }
     files = {str(f.relative_to(here))[:-3] for f in here.rglob("*.py") if f.stem != "__init__"}

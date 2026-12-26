@@ -18,6 +18,7 @@ known here. On anything else, or no answer, send the same again with the same `i
 import asyncio
 import inspect
 import json
+import logging
 from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
@@ -26,11 +27,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import TypeAdapter, ValidationError
 
+from meydan.integrations.address import check, safe
 from meydan.integrations.core import EXTERNAL_SYSTEM, Integrations, Page
 from meydan.integrations.errors import NotConnectedError, RefusedError
 from meydan.integrations.mailbox import WAKE
 from meydan.integrations.page import page
 from meydan.live import Hub
+
+log = logging.getLogger(__name__)
 
 BODY_MAX = 256 * 1024
 WAIT_MAX = 25  # seconds; most proxies cut a silent request at 30 or 60
@@ -63,7 +67,11 @@ def _number(d: dict, key: str, default: int) -> int:
 
 def routes(integrations: Integrations, *, url: str | None = None) -> APIRouter:
     """`url`: where this is served from outside, prefix included (`https://app.example/link`), for
-    the invitation page; without it, what the request says (wrong behind a proxy that ends TLS)."""
+    the invitation page; without it, what the request says (wrong behind a proxy that ends TLS).
+    An address where the words could be read on the way is refused (`address`), here and not on the
+    day someone connects."""
+    if url is not None:
+        url = check(url).rstrip("/")
 
     async def invite(code: str, request: Request) -> PlainTextResponse:
         def look():
@@ -76,6 +84,10 @@ def routes(integrations: Integrations, *, url: str | None = None) -> APIRouter:
             text = "This invitation is unknown, used or too old. Ask for a new one.\n"
             return PlainTextResponse(text, 404, headers=head)
         base = url or str(request.url).rsplit("/invite/", 1)[0]
+        if not safe(base):  # behind a proxy that ends TLS, the request says http
+            log.error("integrations: %s is not https; give routes(url=...) the real address", base)
+            text = "This Meydan App does not know its own https address. Tell its owner.\n"
+            return PlainTextResponse(text, 500, headers=head)
         return PlainTextResponse(
             page(integrations.plays, base, code, inv, integrations.wires(inv.allow)), headers=head
         )
