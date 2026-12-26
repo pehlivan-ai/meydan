@@ -31,8 +31,13 @@ need to connect it to the business's Meydan App. It is good once, until {
         inv.expires_at:%Y-%m-%d
 %H:%M} UTC. Keep the link private.
 
-Everything is JSON over HTTPS, and **this system makes every call**: it needs no public address, no
+Everything is JSON over HTTP, and **this system makes every call**: it needs no public address, no
 open port, and no access to the Meydan App's machines.
+
+**Call only the address on this page, and don't follow redirects**: what you send is about real
+people. It is `https`, unless both run on one private network: then `http` is accepted for a host
+name without a dot (`http://app:8000`), never for one the internet can have. If this system checks
+addresses, that is the rule to write.
 
 ## Steps
 

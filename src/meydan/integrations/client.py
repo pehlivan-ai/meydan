@@ -18,6 +18,7 @@ import httpx
 from pydantic import BaseModel
 
 from meydan.bridge import headers, new_keypair
+from meydan.integrations.address import check
 from meydan.integrations.errors import NotConnectedError, RefusedError
 from meydan.integrations.protocol import Kind
 
@@ -32,6 +33,8 @@ class Keys:
 
 class Client:
     def __init__(self, url: str, keys: Keys, cursor: str | None, *, http: Any = None):
+        if not url.startswith("/"):  # a path alone: a test, with `http` standing in for the app
+            check(url)
         self.url, self.keys, self.cursor = url.rstrip("/"), keys, cursor
         self.http = http if http is not None else httpx.Client(timeout=40)
 
@@ -52,7 +55,7 @@ class Client:
                 None, request.content, signing_key=self.keys.signing_key, endpoint_id=f"{me}/{path}"
             )
             request.headers.update({"x-integration": me, **signed})
-        answer = self.http.send(request)
+        answer = self.http.send(request, follow_redirects=False)
         if answer.status_code in (400, 401):
             error = NotConnectedError if answer.status_code == 401 else RefusedError
             raise error(answer.json()["error"])

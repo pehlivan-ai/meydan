@@ -25,7 +25,25 @@ Two sides, always by these names: the **Meydan App** and the **external system**
 
 **What it does not do.** It can't tell a system that was broken into from the real one: whoever holds
 its key speaks for it, within what you allowed, until you cancel. It doesn't check that what the
-system says is true. Serve it over HTTPS: the signature proves who wrote, it doesn't hide the words.
+system says is true. And a signature proves who wrote, it doesn't hide the words: that is the
+address's work.
+
+## Which address
+
+| Where the two run | `url` | Why |
+|---|---|---|
+| On different machines, or you aren't sure | `https://app.example/link` | Anyone on the way could read the words |
+| On one machine, in one private network (Docker Compose, for example) | `http://app:8000/link`, the service's name | The words don't leave the machine. No door has to be opened to the internet |
+| In development | `http://localhost:8000/link` | |
+
+`routes(url=...)` refuses anything else when the app starts, and so does the Python client: `http`
+to a name with a dot, or to an IP address that isn't this machine. A name without a dot can't be on
+the public internet; **that the network behind it is private is yours to make sure of** (one that
+spans machines: https). Neither side follows a redirect, so the words go only where the invitation
+says. The rule is on the invitation page too, for systems in other languages.
+
+On a private network, don't also route `/link` from your public proxy. Check from outside: it should
+answer 404.
 
 ## The three primitives
 
