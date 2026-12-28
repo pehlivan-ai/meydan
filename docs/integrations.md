@@ -127,6 +127,37 @@ protocol (`allow=[lessons]`) may say it at once; one that was given single messa
 `integrations.allow(conn, "acme", [...])`. Nobody connects again. A change that breaks the other side is a new version
 (`lessons/2`), and both may be spoken for a while.
 
+### When more than one part cares
+
+An event has one handler. Whoever else cares hears of it on the [bus](bus.md): each event a live
+integration accepts is a fact there, named by its `type`. So "someone enrolled" can welcome them,
+and be an [outcome](outcomes.md) the ads learn from, and neither knows of the other.
+
+```
+                          ┌─► its handler (`on`), or its touchpoint
+ external system ─► event ┤
+                          └─► the bus: "school/1.enrolled" ─► outcomes ─► marketing
+                                                          └─► the app's own subscribers
+```
+
+```python
+@outcomes.on(enrolled.wire)
+def joined(fact, conn):
+    msg = integrations.message(conn, fact.subject_id)  # None once it was forgotten
+    if msg:
+        yield Conversion("app.enrolled", BUSINESS, about=whose(conn, msg.data.phone), at=msg.at)
+```
+
+- The fact carries the integration's name and which message it is, never what it says: that may be
+  about people, and is emptied where it is kept.
+- `msg.at` is when it happened; the fact's own time is when it was accepted.
+- On trial nothing is announced.
+- A message sent again is announced once. One that was accepted stays announced: its handler
+  failing, or a later `cancel`, does not take it back.
+
+Which one? What the event is for: its handler. What should also happen, and must not hold that up:
+the bus.
+
 ### Try it before there is a system
 
 `meydan.integrations.client` is the external system's side in Python. In a test, no server:

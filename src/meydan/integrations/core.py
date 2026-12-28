@@ -13,6 +13,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import Connection, Row, select
 
 from meydan.bridge import Bridge, Event
+from meydan.bus import emit
 from meydan.integrations.errors import RefusedError
 from meydan.integrations.mailbox import Mailbox
 from meydan.integrations.peers import Peers
@@ -121,8 +122,21 @@ class Integrations:
     def on(self, kind: Kind) -> Callable:
         """What an external system says. An event: `f(conn, msg)`, by the worker, tried again if it
         fails. A query or request: `f(conn, msg) -> answer`, at once; raise `RefusedError` to say
-        no."""
+        no.
+
+        Whoever else cares about an event hears of it on the bus, as the fact `kind.wire`: see
+        `message`."""
         return self._register(self._on, kind.wire, kind.wire in self.hears)
+
+    def message(self, conn: Connection, id: uuid.UUID) -> Message | None:
+        """The event a fact on the bus is about (its `subject_id`). None once what it said was
+        forgotten."""
+        row = self.box.kept(conn, id)
+        if row is None or "data" not in row.payload:
+            return None
+        kind = self.hears[row.type]
+        value = kind.data.model_validate(row.payload["data"])
+        return Message(row.connection, row.event_id, kind, value, row.sent_at)
 
     def on_answer(self, kind: Kind) -> Callable:
         """A system's answer to the Meydan App's query or request: `f(conn, msg)`; `msg.re` is the
@@ -255,8 +269,12 @@ class Integrations:
         msg = Message(peer.name, id, kind, value, at)
         handler = (self._trial if peer.trial else self._on).get(kind.wire)
         if kind.what == "event":
-            if peer.trial and handler:
-                handler(conn, msg)
+            if peer.trial:
+                if handler:
+                    handler(conn, msg)
+            else:  # who said it and where it is kept; what it says may be about people: `message`
+                emit(conn, self.t, kind.wire, key=str(row_id), subject_id=row_id,
+                     data={"integration": peer.name})  # fmt: skip
             return ACCEPTED, False
         if handler is None:
             raise RefusedError(

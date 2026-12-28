@@ -5,6 +5,14 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Added
+- What an external system says is a fact on the bus too: every event a live integration accepts, under
+  its `type` (`school/1.enrolled`). Outcomes, and through them marketing, and the app's own
+  subscribers hear of it beside its handler, each at its own pace. The fact names the integration
+  and the message, never what it says: `integrations.message(conn, fact.subject_id)` reads that.
+  Nothing is announced on trial ([docs](docs/integrations.md#when-more-than-one-part-cares)).
+
+No migration.
 
 ## [0.109.0] - 2026-12-25
 Agents and systems can set up meydan apps more easily. This is the first step: a terminal can sign in
