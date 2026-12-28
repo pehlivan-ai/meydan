@@ -19,6 +19,8 @@ events**, inside one app and across its processes:
 It is not event sourcing (state isn't rebuilt from it), not event-carried state transfer (events
 carry ids, not copies of data) and not a broker between services. Events from outside systems
 (partners' webhooks) are integration events: `meydan.bridge` takes them in, with its own inbox.
+What a live [integration](integrations.md#when-more-than-one-part-cares) accepts becomes a domain
+event here, once it was checked at the door.
 It is cross-cutting infrastructure (like `meydan.vault` or `meydan.clock`), not a part of the
 conversation runtime: pay, party, the bridge's management and the operator use it too. The
 runtime hosts its loop (`Runtime.bus`) and its tables live in the runtime's set for now.
@@ -27,6 +29,11 @@ Something happened (a message arrived, a photo was kept, a payment came in) and 
 the app care, each in its own way and at its own pace: mark it seen, notify the team, tell a
 partner. `meydan.bus` is the one place for that: a fact is written once, where it happened, and
 every subscriber that wants it gets its own copy to handle, retried until it is done.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bus-dark.svg">
+  <img alt="Three places where things happen: someone writes, your app does something, another system says that someone enrolled. Each is written once on the bus, and outcomes, marketing and your own code each hear of it." src="assets/readme/bus-light.svg">
+</picture>
 
 ```python
 from meydan.bus import Bus, Later, PermanentError, Subscriber, emit
