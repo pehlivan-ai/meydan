@@ -15,6 +15,28 @@
   <img alt="license" src="https://img.shields.io/badge/license-Apache--2.0-d98b1f">
 </p>
 
+## Install
+
+**The command**, for a person or an agent that works with a meydan app:
+
+```
+uv tool install meydan
+meydan auth login --app https://app.example.com
+```
+
+If you do not have [uv](https://docs.astral.sh/uv/), one line installs both:
+
+```
+curl -LsSf https://uvx.sh/meydan/install.sh | sh                                          # macOS, Linux
+powershell -ExecutionPolicy ByPass -c "irm https://uvx.sh/meydan/install.ps1 | iex"       # Windows
+```
+
+**The framework**, in the app that you build ([quick start](#quick-start)):
+
+```
+uv add "meydan[llm,runtime,api,access]"
+```
+
 ## Why
 
 You post a plan in the WhatsApp group. Everyone says that they will come. The plan does not
@@ -192,24 +214,6 @@ turn on ([how, and measured](docs/wake.md#meydan-app-platforms)).
 | peers | Typed agent-to-agent messages between roles, later between instances. | [architecture](docs/architecture.md) | planned |
 | `meydan.data` | Every table classed (personal, catalog, operational, secret) in `Table.info`; what may cross into a simulation, checked (`plan`), held by the database (`grants`) and verified against it (`audit`). An environment type that switches real effects off comes next. | [simulation](docs/simulation.md#marking-what-may-cross) | experimental |
 | `meydan.sim` | Three kinds: `sandbox` (a synthetic world for one run), `population` (a synthetic population that is kept and grows), `gated` (against the structure of real data, without reading or writing it; experimental). First parts: `Sandbox` and `fill`. | [simulation](docs/simulation.md) | experimental (sandbox database) |
-
-## Install
-
-meydan is a pinned git dependency. Use the latest tag (see the version badge above):
-
-```
-uv add "meydan[llm,runtime,api,access] @ git+https://github.com/pehlivan-ai/meydan@v0.35.0"
-```
-
-To change meydan and your app together, clone meydan next to your app:
-
-```
-git clone git@github.com:pehlivan-ai/meydan.git ../meydan
-uv add --editable ../meydan
-```
-
-Before you merge your app, point it back to a released tag. Docker and CI build from your app's
-repository alone, so do not link meydan into it.
 
 ## Quick start
 

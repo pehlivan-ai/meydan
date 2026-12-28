@@ -6,6 +6,13 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.109.1] - 2026-12-28
+### Added
+- meydan is on [PyPI](https://pypi.org/project/meydan/): `uv tool install meydan` for the command,
+  `uv add meydan` for an app. Each version tag from now on goes there. The tags on GitHub stay.
+
+No migration.
+
 ## [0.109.0] - 2026-12-25
 Agents and systems can set up meydan apps more easily. This is the first step: a terminal can sign in
 to an app.
