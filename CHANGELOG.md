@@ -6,8 +6,15 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 ### Added
+- `meydan app create NAME`: a folder with a small app that works. The template is in the package now
+  (`src/meydan/cli/template`, before: `templates/instance`), fits this release, and CI makes an app
+  from it each time.
 - `meydan auth`: say who you are on this computer, with no account and no network. You get an id that
   stays when your name changes.
+
+### Fixed
+- In an app from the template, a new migration had code that does not run (`NameError: Mark`). An app
+  that you have already: take `leave_out_notes` from the template's `migrations/env.py`.
 
 ### Removed
 - `meydan auth status`. `login` and `logout` still work, but the help does not show them.

@@ -1,8 +1,8 @@
 """meydan runtime tables
 
-Revision ID: dcf287e67e8b
+Revision ID: 8173ea67152e
 Revises:
-Create Date: 2026-11-11 18:49:35.650252
+Create Date: 2026-12-28 15:11:24.949040
 
 """
 
@@ -13,7 +13,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = "dcf287e67e8b"
+revision: str = "8173ea67152e"
 down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -81,6 +81,133 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_table(
+        "meydan_bridge_events",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("connection", sa.String(length=64), nullable=False),
+        sa.Column("event_id", sa.String(length=255), nullable=False),
+        sa.Column("type", sa.String(length=120), nullable=False),
+        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("sent_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column(
+            "received_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column("status", sa.String(length=16), server_default="pending", nullable=False),
+        sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
+        sa.Column(
+            "next_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("handled_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_error", sa.Text(), nullable=True),
+        sa.Column("trial", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+        sa.Column(
+            "answer", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
+        ),
+        sa.CheckConstraint("status IN ('pending', 'done', 'ignored', 'dead')", name="status"),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("connection", "event_id"),
+    )
+    op.create_index(
+        "ix_meydan_bridge_events_due",
+        "meydan_bridge_events",
+        ["next_at"],
+        unique=False,
+        postgresql_where=sa.text("status = 'pending'"),
+    )
+    op.create_table(
+        "meydan_bridge_outgoing",
+        sa.Column("seq", sa.BigInteger(), sa.Identity(always=False), nullable=False),
+        sa.Column("connection", sa.String(length=64), nullable=False),
+        sa.Column("message_id", sa.String(length=255), nullable=False),
+        sa.Column("type", sa.String(length=120), nullable=False),
+        sa.Column(
+            "data", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
+        ),
+        sa.Column(
+            "answer", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
+        ),
+        sa.Column("status", sa.String(length=16), server_default="waiting", nullable=False),
+        sa.Column(
+            "at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("done_at", sa.DateTime(timezone=True), nullable=True),
+        sa.CheckConstraint("status IN ('waiting', 'read', 'answered', 'dropped')", name="status"),
+        sa.PrimaryKeyConstraint("seq"),
+        sa.UniqueConstraint("connection", "message_id"),
+    )
+    op.create_index(
+        "ix_meydan_bridge_outgoing_connection_seq",
+        "meydan_bridge_outgoing",
+        ["connection", "seq"],
+        unique=False,
+    )
+    op.create_table(
+        "meydan_bridge_rejections",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("connection", sa.String(length=64), nullable=False),
+        sa.Column("status", sa.Integer(), nullable=False),
+        sa.Column("reason", sa.String(length=200), nullable=False),
+        sa.Column("webhook_id", sa.String(length=255), nullable=True),
+        sa.Column(
+            "at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "ix_meydan_bridge_rejections_connection_at",
+        "meydan_bridge_rejections",
+        ["connection", "at"],
+        unique=False,
+    )
+    op.create_table(
+        "meydan_connection_invitations",
+        sa.Column("code_hash", sa.String(length=64), nullable=False),
+        sa.Column("connection", sa.String(length=64), nullable=False),
+        sa.Column("allow", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("trial", sa.Boolean(), nullable=True),
+        sa.Column("replaces", sa.Boolean(), nullable=False),
+        sa.Column("created_by", sa.String(length=200), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("used_at", sa.DateTime(timezone=True), nullable=True),
+        sa.PrimaryKeyConstraint("code_hash"),
+    )
+    op.create_table(
+        "meydan_connections",
+        sa.Column("name", sa.String(length=64), nullable=False),
+        sa.Column("status", sa.String(length=8), server_default="on", nullable=False),
+        sa.Column("endpoint_id", sa.String(length=64), nullable=True),
+        sa.Column("note", sa.Text(), nullable=True),
+        sa.Column(
+            "allow", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
+        ),
+        sa.Column("trial", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+        sa.Column("seen_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("ended_by", sa.String(length=20), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint("status IN ('on', 'off')", name="status"),
+        sa.PrimaryKeyConstraint("name"),
+    )
+    op.create_table(
         "meydan_endpoints",
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("channel", sa.String(length=20), nullable=False),
@@ -115,6 +242,41 @@ def upgrade() -> None:
         sa.UniqueConstraint("scheme", "value"),
     )
     op.create_table(
+        "meydan_event_subscriptions",
+        sa.Column("name", sa.String(length=120), nullable=False),
+        sa.Column("kinds", sa.ARRAY(sa.String(length=120)), nullable=False),
+        sa.Column("channel", sa.String(length=20), nullable=True),
+        sa.Column("delay_s", sa.Float(), server_default="0", nullable=False),
+        sa.Column("max_attempts", sa.Integer(), server_default="8", nullable=False),
+        sa.Column(
+            "registered_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.PrimaryKeyConstraint("name"),
+    )
+    op.create_table(
+        "meydan_events",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("kind", sa.String(length=120), nullable=False),
+        sa.Column("key", sa.String(length=255), nullable=True),
+        sa.Column("subject_id", sa.UUID(), nullable=True),
+        sa.Column("channel", sa.String(length=20), nullable=True),
+        sa.Column(
+            "data",
+            postgresql.JSONB(astext_type=sa.Text()),
+            server_default=sa.text("'{}'::jsonb"),
+            nullable=False,
+        ),
+        sa.Column(
+            "at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("kind", "key"),
+    )
+    op.create_index("ix_meydan_events_at", "meydan_events", ["at"], unique=False)
+    op.create_table(
         "meydan_identities",
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("scheme", sa.String(length=30), nullable=False),
@@ -143,6 +305,56 @@ def upgrade() -> None:
         sa.UniqueConstraint("scheme", "scope", "value"),
     )
     op.create_table(
+        "meydan_media",
+        sa.Column("key", sa.Text(), nullable=False),
+        sa.Column("mime", sa.Text(), nullable=False),
+        sa.Column("size", sa.BigInteger(), nullable=False),
+        sa.Column("store", sa.Text(), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.PrimaryKeyConstraint("key"),
+    )
+    op.create_table(
+        "meydan_notifications",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("kind", sa.String(length=64), nullable=False),
+        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_table(
+        "meydan_notify_subscriptions",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("subscriber", sa.String(length=200), nullable=False),
+        sa.Column("endpoint", sa.Text(), nullable=False),
+        sa.Column("p256dh", sa.String(length=200), nullable=False),
+        sa.Column("auth", sa.String(length=64), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column("last_ok_at", sa.DateTime(timezone=True), nullable=True),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("endpoint"),
+    )
+    op.create_index(
+        "ix_meydan_notify_subscriptions_subscriber",
+        "meydan_notify_subscriptions",
+        ["subscriber"],
+        unique=False,
+    )
+    op.create_table(
         "meydan_templates",
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("channel", sa.String(length=20), nullable=False),
@@ -155,6 +367,8 @@ def upgrade() -> None:
         sa.Column("upcoming_category", sa.String(length=30), nullable=True),
         sa.Column("quality", sa.String(length=20), nullable=True),
         sa.Column("reason", sa.Text(), nullable=True),
+        sa.Column("body", sa.Text(), nullable=True),
+        sa.Column("buttons", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
         sa.Column("status_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "updated_at",
@@ -166,6 +380,29 @@ def upgrade() -> None:
         sa.UniqueConstraint("channel", "name", "language"),
     )
     op.create_table(
+        "meydan_touchpoints",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("name", sa.Text(), nullable=False),
+        sa.Column("language", sa.Text(), nullable=False),
+        sa.Column("category", sa.Text(), nullable=False),
+        sa.Column("purpose", sa.Text(), nullable=True),
+        sa.Column("body", sa.Text(), nullable=False),
+        sa.Column(
+            "buttons", postgresql.JSONB(astext_type=sa.Text()), server_default="[]", nullable=False
+        ),
+        sa.Column("link", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
+        sa.Column("template", sa.Text(), nullable=True),
+        sa.Column("digest", sa.Text(), nullable=False),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("name", "language"),
+    )
+    op.create_table(
         "meydan_audit",
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column(
@@ -174,6 +411,7 @@ def upgrade() -> None:
         sa.Column("actor_id", sa.UUID(), nullable=False),
         sa.Column("action", sa.String(length=60), nullable=False),
         sa.Column("subject_id", sa.UUID(), nullable=True),
+        sa.Column("on_behalf_of", sa.String(length=200), nullable=True),
         sa.ForeignKeyConstraint(
             ["actor_id"],
             ["meydan_actors.id"],
@@ -232,6 +470,39 @@ def upgrade() -> None:
         postgresql_where=sa.text("state = 'active' AND valid_to IS NULL"),
     )
     op.create_table(
+        "meydan_connection_credentials",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("connection", sa.String(length=64), nullable=False),
+        sa.Column("kind", sa.String(length=8), nullable=False),
+        sa.Column("origin", sa.String(length=8), nullable=False),
+        sa.Column("sealed", sa.Text(), nullable=False),
+        sa.Column("fingerprint", sa.String(length=16), nullable=False),
+        sa.Column(
+            "valid_from",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column("valid_until", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("created_by", sa.String(length=200), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint("kind IN ('whsec', 'whpk', 'token', 'hmac')", name="kind"),
+        sa.CheckConstraint("origin IN ('ours', 'theirs')", name="origin"),
+        sa.ForeignKeyConstraint(["connection"], ["meydan_connections.name"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index(
+        "ix_meydan_connection_credentials_connection",
+        "meydan_connection_credentials",
+        ["connection"],
+        unique=False,
+    )
+    op.create_table(
         "meydan_conversations",
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("kind", sa.String(length=20), server_default="direct", nullable=False),
@@ -244,6 +515,15 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
+        sa.Column("follow_up_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("follow_up_why", sa.Text(), nullable=True),
+        sa.Column("version", sa.BigInteger(), server_default="0", nullable=False),
+        sa.Column(
+            "last_message_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
         sa.CheckConstraint("kind IN ('direct', 'thread', 'group')", name="kind"),
         sa.ForeignKeyConstraint(
             ["endpoint_identity_id"],
@@ -252,11 +532,64 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index(
+        "ix_meydan_conversations_last_message",
+        "meydan_conversations",
+        ["last_message_at", "id"],
+        unique=False,
+    )
+    op.create_index(
         "uq_meydan_conversations_thread",
         "meydan_conversations",
         ["channel", "thread_key"],
         unique=True,
         postgresql_where=sa.text("thread_key IS NOT NULL"),
+    )
+    op.create_table(
+        "meydan_event_deliveries",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column("event_id", sa.UUID(), nullable=False),
+        sa.Column("subscriber", sa.String(length=120), nullable=False),
+        sa.Column("status", sa.String(length=16), server_default="pending", nullable=False),
+        sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
+        sa.Column("max_attempts", sa.Integer(), nullable=False),
+        sa.Column(
+            "next_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("lease_until", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_error", sa.Text(), nullable=True),
+        sa.Column("done_at", sa.DateTime(timezone=True), nullable=True),
+        sa.CheckConstraint("(status IN ('done', 'dead')) = (done_at IS NOT NULL)", name="finished"),
+        sa.CheckConstraint("status IN ('pending', 'running', 'done', 'dead')", name="status"),
+        sa.ForeignKeyConstraint(["event_id"], ["meydan_events.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["subscriber"], ["meydan_event_subscriptions.name"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("id"),
+        sa.UniqueConstraint("subscriber", "event_id"),
+    )
+    op.create_index(
+        "ix_meydan_event_deliveries_done",
+        "meydan_event_deliveries",
+        ["done_at"],
+        unique=False,
+        postgresql_where=sa.text("done_at IS NOT NULL"),
+    )
+    op.create_index(
+        "ix_meydan_event_deliveries_due",
+        "meydan_event_deliveries",
+        ["subscriber", "next_at"],
+        unique=False,
+        postgresql_where=sa.text("status = 'pending'"),
+    )
+    op.create_index(
+        "ix_meydan_event_deliveries_event", "meydan_event_deliveries", ["event_id"], unique=False
+    )
+    op.create_index(
+        "ix_meydan_event_deliveries_lease",
+        "meydan_event_deliveries",
+        ["lease_until"],
+        unique=False,
+        postgresql_where=sa.text("status = 'running'"),
     )
     op.create_table(
         "meydan_expectations",
@@ -363,6 +696,56 @@ def upgrade() -> None:
         postgresql_where=sa.text("revoked_at IS NULL"),
     )
     op.create_table(
+        "meydan_media_blobs",
+        sa.Column("key", sa.Text(), nullable=False),
+        sa.Column("data", sa.LargeBinary(), nullable=False),
+        sa.ForeignKeyConstraint(["key"], ["meydan_media.key"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("key"),
+    )
+    op.create_table(
+        "meydan_media_uploads",
+        sa.Column("media_key", sa.Text(), nullable=False),
+        sa.Column("channel", sa.Text(), nullable=False),
+        sa.Column("from_number", sa.Text(), nullable=False),
+        sa.Column("channel_media_id", sa.Text(), nullable=False),
+        sa.Column(
+            "uploaded_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(["media_key"], ["meydan_media.key"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("media_key", "channel", "from_number"),
+    )
+    op.create_table(
+        "meydan_notify_deliveries",
+        sa.Column("notification_id", sa.UUID(), nullable=False),
+        sa.Column("subscription_id", sa.UUID(), nullable=False),
+        sa.Column("status", sa.String(length=16), server_default="pending", nullable=False),
+        sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
+        sa.Column(
+            "next_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("sent_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("last_error", sa.Text(), nullable=True),
+        sa.CheckConstraint("status IN ('pending', 'sent', 'gone', 'failed')", name="status"),
+        sa.ForeignKeyConstraint(
+            ["notification_id"],
+            ["meydan_notifications.id"],
+        ),
+        sa.ForeignKeyConstraint(
+            ["subscription_id"], ["meydan_notify_subscriptions.id"], ondelete="CASCADE"
+        ),
+        sa.PrimaryKeyConstraint("notification_id", "subscription_id"),
+    )
+    op.create_index(
+        "ix_meydan_notify_deliveries_due",
+        "meydan_notify_deliveries",
+        ["next_at"],
+        unique=False,
+        postgresql_where=sa.text("status = 'pending'"),
+    )
+    op.create_table(
         "meydan_sessions",
         sa.Column("id", sa.UUID(), nullable=False),
         sa.Column("token_hash", sa.String(length=64), nullable=False),
@@ -445,6 +828,7 @@ def upgrade() -> None:
             "payload", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
         ),
         sa.Column("reply_to", sa.String(length=255), nullable=True),
+        sa.Column("media", sa.Text(), nullable=True),
         sa.Column("sent_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column(
             "received_at",
@@ -455,12 +839,17 @@ def upgrade() -> None:
         sa.Column("read_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("typing_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("processed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("ingested_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
         sa.Column("error", sa.Text(), nullable=True),
+        sa.Column("retry_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("reply_after", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("hold_reason", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(
             ["conversation_id"],
             ["meydan_conversations.id"],
         ),
+        sa.ForeignKeyConstraint(["media"], ["meydan_media.key"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(
             ["sender_identity_id"],
             ["meydan_identities.id"],
@@ -469,18 +858,53 @@ def upgrade() -> None:
         sa.UniqueConstraint("channel", "message_id"),
     )
     op.create_index(
+        "ix_meydan_inbox_conversation",
+        "meydan_inbox",
+        ["conversation_id", "received_at"],
+        unique=False,
+    )
+    op.create_index("ix_meydan_inbox_received", "meydan_inbox", ["received_at"], unique=False)
+    op.create_index(
         "ix_meydan_inbox_reply_to",
         "meydan_inbox",
         ["reply_to"],
         unique=False,
         postgresql_where=sa.text("reply_to IS NOT NULL"),
     )
+    op.create_index("ix_meydan_inbox_sender", "meydan_inbox", ["sender_identity_id"], unique=False)
     op.create_index(
         "ix_meydan_inbox_unprocessed",
         "meydan_inbox",
         ["conversation_id", "received_at"],
         unique=False,
         postgresql_where=sa.text("processed_at IS NULL"),
+    )
+    op.create_table(
+        "meydan_operator_holds",
+        sa.Column("conversation_id", sa.UUID(), nullable=False),
+        sa.Column("taken_by", sa.String(length=200), nullable=False),
+        sa.Column("until", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("handoff", sa.String(length=60), nullable=True),
+        sa.Column("handoff_note", sa.Text(), nullable=True),
+        sa.ForeignKeyConstraint(
+            ["conversation_id"],
+            ["meydan_conversations.id"],
+        ),
+        sa.PrimaryKeyConstraint("conversation_id"),
+    )
+    op.create_table(
+        "meydan_operator_reads",
+        sa.Column("conversation_id", sa.UUID(), nullable=False),
+        sa.Column("reader", sa.String(length=200), nullable=False),
+        sa.Column("seen_until", sa.DateTime(timezone=True), nullable=False),
+        sa.ForeignKeyConstraint(
+            ["conversation_id"],
+            ["meydan_conversations.id"],
+        ),
+        sa.PrimaryKeyConstraint("conversation_id", "reader"),
     )
     op.create_table(
         "meydan_outbox",
@@ -494,7 +918,11 @@ def upgrade() -> None:
         sa.Column("seq", sa.Integer(), server_default="0", nullable=False),
         sa.Column("message", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("ref", sa.String(length=255), nullable=True),
+        sa.Column("author", sa.String(length=10), server_default="system", nullable=False),
+        sa.Column("author_actor_id", sa.UUID(), nullable=True),
         sa.Column("status", sa.String(length=20), server_default="pending", nullable=False),
+        sa.Column("wait", sa.String(length=20), nullable=True),
+        sa.Column("not_after", sa.DateTime(timezone=True), nullable=True),
         sa.Column("channel_message_id", sa.String(length=255), nullable=True),
         sa.Column("attempts", sa.Integer(), server_default="0", nullable=False),
         sa.Column(
@@ -520,8 +948,12 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "status IN ('pending', 'held', 'sent', 'delivered', 'read', 'failed', 'dead')",
+            "status IN ('pending', 'held', 'sent', 'delivered', 'read', 'failed', 'dead', 'cancelled', 'superseded')",
             name="status",
+        ),
+        sa.ForeignKeyConstraint(
+            ["author_actor_id"],
+            ["meydan_actors.id"],
         ),
         sa.ForeignKeyConstraint(
             ["conversation_id"],
@@ -533,6 +965,19 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("channel_message_id"),
+    )
+    op.create_index(
+        "ix_meydan_outbox_conversation",
+        "meydan_outbox",
+        ["conversation_id", "created_at"],
+        unique=False,
+    )
+    op.create_index(
+        "ix_meydan_outbox_not_after",
+        "meydan_outbox",
+        ["not_after"],
+        unique=False,
+        postgresql_where=sa.text("not_after IS NOT NULL AND status IN ('pending', 'held')"),
     )
     op.create_index(
         "ix_meydan_outbox_pending",
@@ -547,6 +992,13 @@ def upgrade() -> None:
         ["ref"],
         unique=False,
         postgresql_where=sa.text("ref IS NOT NULL"),
+    )
+    op.create_index(
+        "ix_meydan_outbox_waiting",
+        "meydan_outbox",
+        ["recipient_identity_id"],
+        unique=False,
+        postgresql_where=sa.text("status = 'held' AND wait IS NOT NULL"),
     )
     op.create_table(
         "meydan_participants",
@@ -588,10 +1040,15 @@ def upgrade() -> None:
         sa.Column("output_tokens", sa.Integer(), server_default="0", nullable=False),
         sa.Column("cost_usd", sa.Numeric(precision=14, scale=8), nullable=True),
         sa.Column("cost_source", sa.String(length=20), nullable=True),
+        sa.Column(
+            "actions", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
+        ),
         sa.CheckConstraint(
             "cost_source IS NULL OR cost_source IN ('provider', 'estimate', 'mixed')", name="cost"
         ),
-        sa.CheckConstraint("status IN ('replied', 'failed', 'gave_up')", name="status"),
+        sa.CheckConstraint(
+            "status IN ('replied', 'failed', 'gave_up', 'superseded')", name="status"
+        ),
         sa.ForeignKeyConstraint(
             ["actor_id"],
             ["meydan_actors.id"],
@@ -609,6 +1066,39 @@ def upgrade() -> None:
         unique=False,
     )
     op.create_index("ix_meydan_turns_started", "meydan_turns", ["started_at"], unique=False)
+    op.create_table(
+        "meydan_problems",
+        sa.Column("id", sa.UUID(), nullable=False),
+        sa.Column(
+            "at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
+        sa.Column("kind", sa.String(length=120), nullable=False),
+        sa.Column("source", sa.String(length=20), nullable=False),
+        sa.Column("subject", sa.String(length=255), nullable=True),
+        sa.Column("conversation_id", sa.UUID(), nullable=True),
+        sa.Column("message_id", sa.UUID(), nullable=True),
+        sa.Column(
+            "detail", postgresql.JSONB(none_as_null=True, astext_type=sa.Text()), nullable=True
+        ),
+        sa.CheckConstraint("kind ~ '^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$'", name="kind"),
+        sa.CheckConstraint("source IN ('model', 'channel', 'provider', 'app')", name="source"),
+        sa.ForeignKeyConstraint(
+            ["conversation_id"],
+            ["meydan_conversations.id"],
+        ),
+        sa.ForeignKeyConstraint(
+            ["message_id"],
+            ["meydan_outbox.id"],
+        ),
+        sa.PrimaryKeyConstraint("id"),
+    )
+    op.create_index("ix_meydan_problems_at", "meydan_problems", ["at"], unique=False)
+    op.create_index(
+        "ix_meydan_problems_conversation",
+        "meydan_problems",
+        ["conversation_id", "at"],
+        unique=False,
+    )
     op.create_table(
         "meydan_usage",
         sa.Column("id", sa.UUID(), nullable=False),
@@ -640,11 +1130,19 @@ def downgrade() -> None:
     # ### commands auto generated by Alembic - please adjust! ###
     op.drop_index("ix_meydan_usage_turn", table_name="meydan_usage")
     op.drop_table("meydan_usage")
+    op.drop_index("ix_meydan_problems_conversation", table_name="meydan_problems")
+    op.drop_index("ix_meydan_problems_at", table_name="meydan_problems")
+    op.drop_table("meydan_problems")
     op.drop_index("ix_meydan_turns_started", table_name="meydan_turns")
     op.drop_index("ix_meydan_turns_conversation", table_name="meydan_turns")
     op.drop_table("meydan_turns")
     op.drop_index("ix_meydan_participants_identity", table_name="meydan_participants")
     op.drop_table("meydan_participants")
+    op.drop_index(
+        "ix_meydan_outbox_waiting",
+        table_name="meydan_outbox",
+        postgresql_where=sa.text("status = 'held' AND wait IS NOT NULL"),
+    )
     op.drop_index(
         "ix_meydan_outbox_ref",
         table_name="meydan_outbox",
@@ -655,22 +1153,41 @@ def downgrade() -> None:
         table_name="meydan_outbox",
         postgresql_where=sa.text("status = 'pending'"),
     )
+    op.drop_index(
+        "ix_meydan_outbox_not_after",
+        table_name="meydan_outbox",
+        postgresql_where=sa.text("not_after IS NOT NULL AND status IN ('pending', 'held')"),
+    )
+    op.drop_index("ix_meydan_outbox_conversation", table_name="meydan_outbox")
     op.drop_table("meydan_outbox")
+    op.drop_table("meydan_operator_reads")
+    op.drop_table("meydan_operator_holds")
     op.drop_index(
         "ix_meydan_inbox_unprocessed",
         table_name="meydan_inbox",
         postgresql_where=sa.text("processed_at IS NULL"),
     )
+    op.drop_index("ix_meydan_inbox_sender", table_name="meydan_inbox")
     op.drop_index(
         "ix_meydan_inbox_reply_to",
         table_name="meydan_inbox",
         postgresql_where=sa.text("reply_to IS NOT NULL"),
     )
+    op.drop_index("ix_meydan_inbox_received", table_name="meydan_inbox")
+    op.drop_index("ix_meydan_inbox_conversation", table_name="meydan_inbox")
     op.drop_table("meydan_inbox")
     op.drop_index("ix_meydan_sign_ins_identity", table_name="meydan_sign_ins")
     op.drop_table("meydan_sign_ins")
     op.drop_index("ix_meydan_sessions_actor", table_name="meydan_sessions")
     op.drop_table("meydan_sessions")
+    op.drop_index(
+        "ix_meydan_notify_deliveries_due",
+        table_name="meydan_notify_deliveries",
+        postgresql_where=sa.text("status = 'pending'"),
+    )
+    op.drop_table("meydan_notify_deliveries")
+    op.drop_table("meydan_media_uploads")
+    op.drop_table("meydan_media_blobs")
     op.drop_index(
         "uq_meydan_grants_open",
         table_name="meydan_grants",
@@ -689,11 +1206,33 @@ def downgrade() -> None:
     )
     op.drop_table("meydan_expectations")
     op.drop_index(
+        "ix_meydan_event_deliveries_lease",
+        table_name="meydan_event_deliveries",
+        postgresql_where=sa.text("status = 'running'"),
+    )
+    op.drop_index("ix_meydan_event_deliveries_event", table_name="meydan_event_deliveries")
+    op.drop_index(
+        "ix_meydan_event_deliveries_due",
+        table_name="meydan_event_deliveries",
+        postgresql_where=sa.text("status = 'pending'"),
+    )
+    op.drop_index(
+        "ix_meydan_event_deliveries_done",
+        table_name="meydan_event_deliveries",
+        postgresql_where=sa.text("done_at IS NOT NULL"),
+    )
+    op.drop_table("meydan_event_deliveries")
+    op.drop_index(
         "uq_meydan_conversations_thread",
         table_name="meydan_conversations",
         postgresql_where=sa.text("thread_key IS NOT NULL"),
     )
+    op.drop_index("ix_meydan_conversations_last_message", table_name="meydan_conversations")
     op.drop_table("meydan_conversations")
+    op.drop_index(
+        "ix_meydan_connection_credentials_connection", table_name="meydan_connection_credentials"
+    )
+    op.drop_table("meydan_connection_credentials")
     op.drop_index(
         "uq_meydan_claims_owner",
         table_name="meydan_claims",
@@ -703,9 +1242,33 @@ def downgrade() -> None:
     op.drop_table("meydan_claims")
     op.drop_index("ix_meydan_audit_actor", table_name="meydan_audit")
     op.drop_table("meydan_audit")
+    op.drop_table("meydan_touchpoints")
     op.drop_table("meydan_templates")
+    op.drop_index(
+        "ix_meydan_notify_subscriptions_subscriber", table_name="meydan_notify_subscriptions"
+    )
+    op.drop_table("meydan_notify_subscriptions")
+    op.drop_table("meydan_notifications")
+    op.drop_table("meydan_media")
     op.drop_table("meydan_identities")
+    op.drop_index("ix_meydan_events_at", table_name="meydan_events")
+    op.drop_table("meydan_events")
+    op.drop_table("meydan_event_subscriptions")
     op.drop_table("meydan_endpoints")
+    op.drop_table("meydan_connections")
+    op.drop_table("meydan_connection_invitations")
+    op.drop_index(
+        "ix_meydan_bridge_rejections_connection_at", table_name="meydan_bridge_rejections"
+    )
+    op.drop_table("meydan_bridge_rejections")
+    op.drop_index("ix_meydan_bridge_outgoing_connection_seq", table_name="meydan_bridge_outgoing")
+    op.drop_table("meydan_bridge_outgoing")
+    op.drop_index(
+        "ix_meydan_bridge_events_due",
+        table_name="meydan_bridge_events",
+        postgresql_where=sa.text("status = 'pending'"),
+    )
+    op.drop_table("meydan_bridge_events")
     op.drop_table("meydan_actors")
     op.drop_table("meydan_access_state")
     op.drop_index(

@@ -14,11 +14,11 @@ Both need [uv](https://docs.astral.sh/uv/) and a Postgres 16 or newer (Docker, o
 You write one function, `reply(turn)`. The template is the rest: webhook, runtime loops,
 migrations, image, deploy.
 
-### 1. Copy the template and run it (no WhatsApp needed)
+### 1. Create it and run it (no WhatsApp needed)
 
 ```
-cp -R meydan/templates/instance myapp && cd myapp
-mv gitignore .gitignore && cp .env.example .env
+uv tool install meydan
+meydan app create myapp && cd myapp
 uv sync                                # installs meydan at the pinned release; commit uv.lock
 docker compose up -d db                # Postgres 18 on localhost:5432
 uv run alembic upgrade head            # meydan's tables
@@ -135,5 +135,6 @@ docs.
 
 ### The template
 
-`templates/instance` is itself tested by copying it and running step 1 above. Do that after
-changing anything in it: meydan's own `uv run pytest` does not run the template's tests.
+`src/meydan/cli/template` is what `meydan app create` copies. CI makes a new app from it and runs
+step 1 above. When meydan's tables change, the template needs a new migration: CI says so
+(`alembic check`).

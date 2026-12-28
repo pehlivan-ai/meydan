@@ -61,7 +61,7 @@ async def receive(request: Request) -> dict[str, str]:
 ```
 
 The verify handshake (`hub.mode`, `hub.verify_token`, `hub.challenge`) is the same as the
-WhatsApp route in `templates/instance/app/webhook.py`.
+WhatsApp route in `src/meydan/cli/template/app/webhook.py`.
 
 ## Same as WhatsApp, and where it differs
 

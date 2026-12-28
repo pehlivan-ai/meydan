@@ -160,7 +160,7 @@ turn on ([how, and measured](docs/wake.md#meydan-app-platforms)).
     <td align="center" width="33%"><img src="docs/assets/readme/mod-llm.webp" width="112" alt=""><br><b><code>meydan.llm</code></b><br><sub>Models from spec strings, fallback, backpressure, retries</sub><br><sub>✅ available</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/assets/readme/mod-instance.webp" width="112" alt=""><br><b><code>templates/instance</code></b><br><sub>A working app, Compose stack, CI/CD, deploy with rollback</sub><br><sub>✅ available</sub></td>
+    <td align="center"><img src="docs/assets/readme/mod-instance.webp" width="112" alt=""><br><b><code>src/meydan/cli/template</code></b><br><sub>A working app, Compose stack, CI/CD, deploy with rollback</sub><br><sub>✅ available</sub></td>
     <td align="center"><img src="docs/assets/readme/mod-planning.webp" width="112" alt=""><br><b>planning</b><br><sub>Plan state machine, group consensus, matching, backfill</sub><br><sub>🧱 planned</sub></td>
     <td align="center"><img src="docs/assets/readme/char-garden.webp" width="112" alt=""><br><b>peers</b><br><sub>Typed agent-to-agent messages, later between instances</sub><br><sub>🧱 planned</sub></td>
   </tr>
@@ -211,7 +211,7 @@ turn on ([how, and measured](docs/wake.md#meydan-app-platforms)).
 | `meydan.vault` | Secrets sealed at rest (AES-256-GCM), keys that rotate. | `meydan.vault` docstring | available (`bridge`) |
 | `meydan.eval` | Scenarios for an agent, on Pydantic Evals. | `meydan.eval` docstring | available |
 | `meydan.dev` | A local page where you write to your app as a synthetic actor: the conversation as the person sees it, and a console of why each message waited, each turn and follow-up, and what waits now, with buttons to run it now or move time ahead. Only with a local channel. | `meydan.dev` docstring | experimental (`runtime`, `api`) |
-| `templates/instance` | A small working app with its Compose stack, CI/CD and a deploy by digest with rollback. | [getting-started](docs/getting-started.md) | available |
+| `src/meydan/cli/template` | A small working app with its Compose stack, CI/CD and a deploy by digest with rollback. | [getting-started](docs/getting-started.md) | available |
 | planning | Plan state machine, group consensus, matching, waiting list and backfill. | [architecture](docs/architecture.md) | planned |
 | peers | Typed agent-to-agent messages between roles, later between instances. | [architecture](docs/architecture.md) | planned |
 | `meydan.data` | Every table classed (personal, catalog, operational, secret) in `Table.info`; what may cross into a simulation, checked (`plan`), held by the database (`grants`) and verified against it (`audit`). An environment type that switches real effects off comes next. | [simulation](docs/simulation.md#marking-what-may-cross) | experimental |
@@ -432,9 +432,9 @@ What this gives you:
 
 ## Set up an instance
 
-1. Copy `templates/instance/` into your app's repository. Rename `gitignore` to `.gitignore`, or
-   merge it with yours. It is a small working app: a webhook, the runtime loops, migrations, a
-   `Dockerfile`, and a `try.py` that talks to it without WhatsApp.
+1. `meydan app create myapp`. You get a small working app: a webhook, the runtime loops,
+   migrations, a `Dockerfile`, and a `try.py` that talks to it without WhatsApp. For this way to a
+   server, also copy `.github`, `deploy` and `scripts` from `src/meydan/cli/template/`.
 2. Write your app in `app/agent.py`. Keep `GET /health` on port 8000.
 3. Create a VM with Docker Engine and Compose. Clone your repository to the instance directory.
    Put the secrets in `.env` there.
@@ -461,7 +461,7 @@ and ran in a three-day simulation.
 | Messages outside the 24-hour window use a template, and wait while it is not approved. | `meydan.runtime.templates` |
 | The owner and the team sign in with a code and see only what they may see. A person on the team can take over a conversation. | `meydan.auth`, `meydan.access`, `meydan.visibility`, `meydan.operator` |
 | You see each turn, its cost and where it failed. The team gets a push for what matters. | `meydan.observe`, `meydan.notify` |
-| It runs on one small machine and deploys by digest with rollback. | `templates/instance` |
+| It runs on one small machine and deploys by digest with rollback. | `src/meydan/cli/template` |
 
 **What the pilot built itself, and meydan does not have yet:**
 

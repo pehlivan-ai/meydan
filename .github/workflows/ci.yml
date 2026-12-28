@@ -43,8 +43,17 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
-      - name: Instance template is valid
+      - name: A new app works with this version
+        env:
+          DATABASE_URL: postgresql+psycopg://meydan:meydan@localhost:5432/new_app
         run: |
-          cd templates/instance
-          docker compose --env-file .env.example config --quiet
-          bash -n deploy/deploy.sh scripts/gcp-setup.sh
+          bash -n src/meydan/cli/template/deploy/deploy.sh src/meydan/cli/template/scripts/gcp-setup.sh
+          PGPASSWORD=meydan createdb -h localhost -U meydan new_app
+          meydan="$PWD"
+          cd "$(mktemp -d)" && "$meydan/.venv/bin/meydan" app create new-app && cd new-app
+          docker compose config --quiet
+          uv add --editable "$meydan"
+          uv run alembic upgrade head
+          uv run alembic check
+          uv run python try.py hello | grep "You wrote: hello"
+          uv run pytest -q

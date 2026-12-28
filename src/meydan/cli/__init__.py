@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from meydan.auth import cli as auth
 from meydan.auth import me
-from meydan.cli import data, email, numbers
+from meydan.cli import app, data, email, numbers
 
 ABOUT = "The official CLI for building applications that are native to communication channels."
 
@@ -28,7 +28,7 @@ def parser(more: Iterable[AddTopic] = ()) -> argparse.ArgumentParser:
     p.add_argument("--api-version", default="v25.0")
     top = p.add_subparsers(dest="area")
     p.set_defaults(run=lambda _: _start(top.choices))
-    for add in (auth.add, *more, numbers.add, email.add, data.add):
+    for add in (auth.add, app.add, *more, numbers.add, email.add, data.add):
         add(top)
     return p
 
