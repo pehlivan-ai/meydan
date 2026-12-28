@@ -102,7 +102,8 @@ uv add --editable ../meydan            # the app now runs your working copy
 ```
 
 Before the app merges: release a tag in meydan, then point the app back at it
-(`rev = "vX.Y.Z"` under `[tool.uv.sources]` in its `pyproject.toml`) and `uv sync`.
+(`rev = "vX.Y.Z"` under `[tool.uv.sources]` in its `pyproject.toml`) and `uv sync`. Docker
+and CI build from the app's repository alone, so do not link meydan into it.
 
 ### An admin service next to your app
 
