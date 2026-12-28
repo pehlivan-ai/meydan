@@ -1,5 +1,11 @@
-"""`meydan auth`: sign in to an app from a terminal, by sending it a code from your phone.
+"""`meydan auth`: who you are. First on this computer, then to an app.
 
+    meydan auth                   # who you are, and where you are signed in
+    meydan auth --name Ayşe       # say it without a question, or change it
+    meydan auth login --app https://app.example.com
+    meydan auth logout
+
+Only `login` and `logout` need a network. `login` proves who you are, by a code from your phone.
 For the person at the keyboard, and for an agent that sets up an app for them: the agent runs
 `login` and shows the code, the person sends it. The app serves `Auth(...).routes()` under /auth.
 """
@@ -11,6 +17,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 
+from meydan.auth import me
 from meydan.auth.client import (
     ClientError,
     NotSignedInError,
@@ -24,12 +31,13 @@ ASK_EVERY_S = 2
 
 
 def add(top: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    about = "sign in to an app, from this terminal"
+    about = "who you are, here and in the apps you sign in to"
     auth = top.add_parser("auth", help=about, description=about)
-    commands = auth.add_subparsers(dest="cmd", required=True)
+    auth.add_argument("--name", help="your name, to set it or to change it")
+    auth.set_defaults(run=who)
+    commands = auth.add_subparsers(dest="cmd")
     for name, run, about in (
         ("login", login, "sign in: you get a code, and send it from your phone"),
-        ("status", status, "who you are now"),
         ("logout", logout, "end the session"),
     ):
         command = commands.add_parser(name, help=about)
@@ -44,12 +52,33 @@ def signed_in(app: str | None = None) -> tuple[str, str]:
     return chosen, sessions.token(chosen)
 
 
+def who(args: argparse.Namespace) -> None:
+    with told():
+        known = me.me()
+        if known and args.name is None:
+            print(f"You are {known.name}.")
+        else:
+            now = me.call_me(_ask() if args.name is None else args.name)
+            print(f"Hello {now.name}. This is kept only on this computer.")
+        for app in Sessions().apps():
+            print(f"Signed in to {app}")
+
+
+def _ask() -> str:
+    if not sys.stdin.isatty():  # A program cannot answer a question.
+        raise ClientError("Nobody yet. Run: meydan auth --name YOUR_NAME")
+    try:
+        return input("What is your name? ")
+    except EOFError:
+        raise ClientError("Stopped.") from None
+
+
 def login(args: argparse.Namespace) -> None:
     with told():
         sessions = Sessions()
         app = _app(args.app, sessions)
         try:
-            print(f"You are signed in to {app} already, as {_who(app, sessions.token(app))}.")
+            print(f"You are signed in to {app} already{_as(app, sessions.token(app))}.")
             return
         except NotSignedInError:
             pass
@@ -61,13 +90,7 @@ def login(args: argparse.Namespace) -> None:
         print(f"Waiting. The code is good for {minutes} minutes.", flush=True)
         token = _wait(app, started.cookies, started.data["expires_in_s"])
         sessions.keep(app, token)
-        print(f"Signed in to {app} as {_who(app, token)}.")
-
-
-def status(args: argparse.Namespace) -> None:
-    with told():
-        app, token = signed_in(args.app)
-        print(f"{_who(app, token)}, signed in to {app}")
+        print(f"Signed in to {app}{_as(app, token)}.")
 
 
 def logout(args: argparse.Namespace) -> None:
@@ -94,9 +117,10 @@ def _wait(app: str, secret: dict[str, str], seconds: int) -> str:
     raise ClientError("Nobody sent the code in time. Run: meydan auth login")
 
 
-def _who(app: str, token: str) -> str:
-    person = call(app, "GET", "/auth/session", token=token).data
-    return person["name"] or person["actor_id"]
+def _as(app: str, token: str) -> str:
+    """The name that the app knows. It can know none: then nothing is said."""
+    name = call(app, "GET", "/auth/session", token=token).data["name"]
+    return f", as {name}" if name else ""
 
 
 def _app(typed: str | None, sessions: Sessions) -> str:

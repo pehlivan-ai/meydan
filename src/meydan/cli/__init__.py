@@ -7,6 +7,7 @@ import argparse
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from meydan.auth import cli as auth
+from meydan.auth import me
 from meydan.cli import data, email, numbers
 
 ABOUT = "The official CLI for building applications that are native to communication channels."
@@ -38,4 +39,7 @@ def _start(topics: Mapping[str, argparse.ArgumentParser]) -> None:
     width = max(map(len, topics))
     for name, topic in topics.items():
         print(f"  meydan {name:{width}}  {topic.description or ''}".rstrip())
-    print("\nAdd --help to a command to see more. Experimental: commands can still change.")
+    with auth.told():
+        you = me.me()
+    print(f"\nYou are {you.name}." if you else "\nStart here: meydan auth")
+    print("Add --help to a command to see more. Experimental: commands can still change.")

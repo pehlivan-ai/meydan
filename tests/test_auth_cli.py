@@ -1,5 +1,6 @@
 """`meydan auth` from a terminal, against an app that really listens on this computer."""
 
+import io
 import json
 import re
 import subprocess
@@ -102,9 +103,7 @@ def test_login_status_logout(app, monkeypatch, capsys, tmp_path):
     with rt.engine.begin() as c:
         c.execute(update(rt.t.actors).where(rt.t.actors.c.kind == "person").values(name="Ayşe"))
 
-    cli.main(["auth", "status"])  # the last app is the current one
-    assert capsys.readouterr().out.endswith(f"Ayşe, signed in to {url}\n")
-    cli.main(["auth", "login"])
+    cli.main(["auth", "login"])  # the last app is the current one
     assert "already, as Ayşe" in capsys.readouterr().out
 
     file = tmp_path / "home" / "sessions.json"
@@ -117,7 +116,7 @@ def test_login_status_logout(app, monkeypatch, capsys, tmp_path):
     with pytest.raises(NotSignedInError):  # ended in the app, not only forgotten here
         call(url, "GET", "/auth/session", token=token)
     with pytest.raises(SystemExit, match="Which app"):
-        cli.main(["auth", "status"])
+        cli.main(["auth", "logout"])
 
 
 def test_logout_when_the_app_ended_the_session_before(app, monkeypatch, capsys):
@@ -126,8 +125,8 @@ def test_logout_when_the_app_ended_the_session_before(app, monkeypatch, capsys):
     cli.main(["auth", "login", "--app", url])
     with rt.engine.begin() as c:
         c.execute(update(rt.t.sessions).values(revoked_at=text("now()")))
-    with pytest.raises(SystemExit, match="meydan auth login"):
-        cli.main(["auth", "status"])
+    with pytest.raises(NotSignedInError, match="meydan auth login"):
+        call(url, "GET", "/auth/session", token=Sessions().token(url))
     cli.main(["auth", "logout"])
     assert Sessions().current() is None
 
@@ -186,6 +185,26 @@ def test_only_the_command_says_what_you_can_do(capsys):
     shown = capsys.readouterr().out
     assert shown.startswith(cli.ABOUT)
     assert "meydan auth " in shown and "the rooms of this app" in shown
+
+
+def test_who_you_are_on_this_computer(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("MEYDAN_HOME", str(tmp_path / "home"))
+    file = tmp_path / "home" / "me.json"
+    monkeypatch.setattr("sys.stdin", io.StringIO())
+    with pytest.raises(SystemExit, match="meydan auth --name"):  # a program gets no question
+        cli.main(["auth"])
+    assert not file.exists()
+
+    cli.main(["auth", "--name", "Ayşe"])
+    first = json.loads(file.read_text())
+    assert file.stat().st_mode & 0o777 == 0o600
+    cli.main(["auth", "--name", " Ayşe Kaya "])
+    assert json.loads(file.read_text()) == {"id": first["id"], "name": "Ayşe Kaya"}
+
+    Sessions().keep("https://app.example.com", "a token")
+    capsys.readouterr()
+    cli.main(["auth"])
+    assert capsys.readouterr().out == "You are Ayşe Kaya.\nSigned in to https://app.example.com\n"
 
 
 def test_the_terminal_side_needs_no_extra():

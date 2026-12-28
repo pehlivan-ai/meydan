@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Added
+- `meydan auth`: say who you are on this computer, with no account and no network. You get an id that
+  stays when your name changes. It also says where you are signed in.
+
+### Removed
+- `meydan auth status`: `meydan auth` says it.
+
 ### Changed
 - Only `meydan` says what you can do, instead of an error.
 - `meydan.cli` is a folder now, one file for each topic. `meydan` and `python -m meydan.cli` work as
