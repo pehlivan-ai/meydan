@@ -6,6 +6,16 @@ tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
 
+## [0.110.0] - 2026-12-28
+### Added
+- What an external system says is a fact on the bus too: every event a live integration accepts, under
+  its `type` (`school/1.enrolled`). Outcomes, and through them marketing, and the app's own
+  subscribers hear of it beside its handler, each at its own pace. The fact names the integration
+  and the message, never what it says: `integrations.message(conn, fact.subject_id)` reads that.
+  Nothing is announced on trial ([docs](docs/integrations.md#when-more-than-one-part-cares)).
+
+No migration.
+
 ## [0.109.1] - 2026-12-28
 ### Added
 - meydan is on [PyPI](https://pypi.org/project/meydan/): `uv tool install meydan` for the command,

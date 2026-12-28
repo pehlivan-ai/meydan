@@ -37,6 +37,9 @@ class Mailbox:
         i = self.i
         return conn.execute(select(i).where(i.c.connection == name, i.c.event_id == id)).one()
 
+    def kept(self, conn: Connection, id: uuid.UUID) -> Row | None:
+        return conn.execute(select(self.i).where(self.i.c.id == id)).first()
+
     def answered(self, conn: Connection, id: uuid.UUID, answer: dict) -> None:
         conn.execute(update(self.i).where(self.i.c.id == id).values(answer=answer))
 

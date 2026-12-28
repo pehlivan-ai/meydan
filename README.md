@@ -205,7 +205,7 @@ turn on ([how, and measured](docs/wake.md#meydan-app-platforms)).
 | `meydan.outcomes` | Experimental: what something came to, for someone. One fact becomes the outcomes of each owner (the business's conversions, a person's own outcomes), kept once and announced on the bus; a conversion is never a person's. | [outcomes](docs/outcomes.md) | experimental (`runtime`) |
 | `meydan.marketing` | Experimental: where people met the business before they wrote (an ad click today) and its conversions told back to the networks you choose (Meta's Conversions API for business messaging): once, with the click and nothing else about the person; waits while a network is not set up. | [marketing](docs/marketing.md) | experimental (`runtime`) |
 | `meydan.bridge` | Events from outside systems (a stakeholder's software, a payment provider): signed with Standard Webhooks (shared secret or public key), stored once, handled by your code in a worker with retries. Connections and their credentials (ours or theirs, rotating; a token for calling them, a secret they sign with) in the database. An event can complete an expectation (a reference in a link). `python -m meydan.bridge send` plays the other side. | [bridges](docs/bridges.md) | available (`runtime`, `bridge`, routes `api`) |
-| `meydan.integrations` | A Meydan App and a business's own system, connected once by a link: events, queries and requests both ways, in protocols you define. | [integrations](docs/integrations.md) | experimental (`bridge`, `api`) |
+| `meydan.integrations` | A Meydan App and a business's own system, connected once by a link: events, queries and requests both ways, in protocols you define. Its events are on the bus too. | [integrations](docs/integrations.md) | experimental (`bridge`, `api`) |
 | `meydan.vault` | Secrets sealed at rest (AES-256-GCM), keys that rotate. | `meydan.vault` docstring | available (`bridge`) |
 | `meydan.eval` | Scenarios for an agent, on Pydantic Evals. | `meydan.eval` docstring | available |
 | `meydan.dev` | A local page where you write to your app as a synthetic actor: the conversation as the person sees it, and a console of why each message waited, each turn and follow-up, and what waits now, with buttons to run it now or move time ahead. Only with a local channel. | `meydan.dev` docstring | experimental (`runtime`, `api`) |
@@ -299,6 +299,22 @@ WhatsApp ─▶ your webhook ─▶ runtime.receive ─▶ inbox            (sto
 
 Browser ─▶ auth (session) ─▶ access (roles → scopes) ─▶ visibility ─▶ read models ─▶ Postgres
 ```
+
+### When something happens
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/bus-dark.svg">
+  <img alt="Someone writes, your app does something, or another system says that something happened there. Each is written once on the bus. The subscribers that asked for it hear of it and decide what follows: pick the moment to answer, reach out first, bring in a person, teach the ads who came, or anything else." src="docs/assets/readme/bus-light.svg">
+</picture>
+
+A message, a booking in your app, news from another system: each is an event, written once. A
+**subscriber** says which events it wants, gets its own copy of each, and decides what follows, at
+its own pace. What writes an event does not know who listens. So you add what should follow, and
+change nothing that is already there ([bus](docs/bus.md)).
+
+The first four are built with parts of meydan: [timing](docs/timing.md),
+[touchpoints](docs/touchpoints.md), [notify](docs/notify.md), and [outcomes](docs/outcomes.md) with
+[marketing](docs/marketing.md).
 
 ## Recipes
 

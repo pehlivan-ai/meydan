@@ -224,6 +224,59 @@ def test_the_same_event_at_the_same_moment(integrations):
     assert sorted(got) == [False] + [True] * 7 and seen == ["e1"]
 
 
+def announced(integrations, kind=enrolled):
+    e = integrations.t.events
+    with integrations.engine.connect() as c:
+        return c.execute(select(e).where(e.c.kind == kind.wire)).all()
+
+
+def test_an_accepted_event_is_a_fact_on_the_bus_once_without_what_it_says(integrations):
+    """Whoever else cares hears of it, whether or not it has a handler or the handler fails."""
+
+    @integrations.on(enrolled)
+    def fails(conn, msg):
+        raise RefusedError("no")
+
+    pair(integrations)
+    at = now(hours=2)
+    say(integrations, at=at)
+    say(integrations, at=at)  # sent again
+    with pytest.raises(RefusedError):
+        say(integrations, "e2", at=now(days=400))  # refused: it never happened here
+    integrations.drain()
+    [fact] = announced(integrations)
+    assert fact.data == {"integration": "acme"}
+    with integrations.engine.connect() as c:
+        msg = integrations.message(c, fact.subject_id)
+    assert (msg.integration, msg.id, msg.kind, msg.at) == ("acme", "e1", enrolled, at)
+    assert msg.data == Person(**PERSON)
+
+
+def test_on_trial_nothing_is_announced(integrations):
+    pair(integrations, trial=True)
+    integrations.on_trial(enrolled)(lambda conn, msg: None)
+    say(integrations)
+    assert announced(integrations) == []
+
+
+def test_a_question_is_not_announced(integrations):
+    pair(integrations)
+    integrations.on(order)(lambda conn, msg: Count(left=1))
+    say(integrations, data={"name": "tea"}, kind=order)
+    assert announced(integrations, order) == []
+
+
+def test_a_fact_whose_message_was_forgotten_reads_as_nothing(integrations):
+    integrations.on(enrolled)(lambda conn, msg: None)
+    pair(integrations)
+    say(integrations)
+    integrations.drain()
+    integrations.forget(timedelta(0))
+    [fact] = announced(integrations)
+    with integrations.engine.connect() as c:
+        assert integrations.message(c, fact.subject_id) is None
+
+
 def test_refusals_say_what_is_wrong_and_never_the_value(integrations):
     pair(integrations)
     say(integrations, "used")
