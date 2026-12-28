@@ -5,7 +5,18 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Added
+- Voice messages (`meydan.speech`, experimental). `Runtime(transcribe=transcriber(model))` writes
+  them down as they arrive: the words are the message's text, for the agent, timing, history and the
+  team. `handler(audio=True)` gives the recording to an agent whose model hears. A recording that the
+  model can't read is converted to MP3 (new extra `speech`)
+  ([docs](docs/media.md#voice-messages-meydanspeech)).
+- A conversation's line has an `audio` part: the recording, whether it was spoken into the app, and
+  the state of its transcription (`writing`, `written`, `none`).
+- `GET /observe/media/{key}` answers `Range`, and gives a recording as MP3 with `?as=mp3`.
+
 ### Changed
+- Telegram: a voice message has the kind `voice` and an audio file `audio`; both were `unknown`.
 - Only `meydan` says what you can do, instead of an error.
 - `meydan.cli` is a folder now, one file for each topic. `meydan` and `python -m meydan.cli` work as
   before.

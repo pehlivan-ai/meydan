@@ -71,6 +71,9 @@ RECEIVED_MAX_BYTES = 20 * 1024 * 1024
 # Kinds whose `text` is only a caption: what was sent is named in front of it when read back.
 MEDIA_KINDS = frozenset({"image", "video", "audio", "voice", "document", "sticker"})
 
+# A recording, as WhatsApp ("audio") and Telegram ("voice", or "audio" for a file) name it.
+VOICE_KINDS = frozenset({"audio", "voice"})
+
 
 def seen_kind(kind: str, payload: dict[str, Any] | None) -> str:
     """What a message is to the people reading it: a photo sent "as a file" (a document whose

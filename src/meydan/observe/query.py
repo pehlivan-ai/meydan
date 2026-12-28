@@ -8,7 +8,7 @@ table. The default is `Visibility.need_to_know()`.
 """
 
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
@@ -17,7 +17,7 @@ from sqlalchemy import Connection, and_, case, func, insert, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from meydan.auth.core import Principal
-from meydan.channels.base import seen_kind
+from meydan.channels.base import VOICE_KINDS, seen_kind
 from meydan.observe.engagement import SEEN_BIAS, engagement
 from meydan.runtime.review import REVIEW, waits
 from meydan.runtime.tables import RuntimeTables
@@ -361,6 +361,25 @@ def _choice_style(message: dict, channel: str) -> str | None:
         return None
 
 
+# A recording not written down after this long will not be: its tries are over.
+WRITING_FOR = timedelta(minutes=10)
+
+
+def _audio(r) -> "AudioPart":
+    """A recording in the inbox (row `r`), as a screen shows it."""
+    payload = r.payload or {}
+    caption = payload.get("caption") or ""  # typed beside an audio file (Telegram)
+    if r.text and r.text != caption:
+        transcription = "written"
+    elif r.ingested_at is None and datetime.now(UTC) - r.received_at < WRITING_FOR:
+        transcription = "writing"
+    else:
+        transcription = "none"
+    # Telegram has a kind for each; WhatsApp has one kind and a mark on it
+    recorded = r.kind == "voice" or bool((payload.get(r.kind) or {}).get("voice"))
+    return AudioPart(media=r.media, recorded=recorded, transcription=transcription)
+
+
 def _theirs(kind: str, payload: dict | None, media: str | None = None) -> dict:
     """The parts of a message someone sent us, from the channel's payload."""
     out: dict = {"kind": kind, "tapped": kind in ("interactive", "button")}
@@ -451,8 +470,8 @@ def media(
     visibility: Visibility = NEED_TO_KNOW,
     store=None,
 ) -> tuple[bytes, str] | None:
-    """A file in a conversation (an image we sent, or a photo someone sent us), for a screen
-    that shows it: its bytes and type. Shown like the messages it is in: to someone in one of
+    """A file in a conversation (an image we sent, a photo or a recording someone sent us), for a
+    screen that shows it: its bytes and type. Shown like the messages it is in: to someone in one of
     those conversations, or to someone who may read others' messages (audited). None when there
     is no such file or the person may not see it."""
     from meydan import media as files
@@ -481,6 +500,18 @@ class ImagePart(BaseModel):
     media: str | None  # the file's key in meydan.media (GET /observe/media/{key}); None: not ours
     alt: str | None = None
     caption: str | None = None
+
+
+class AudioPart(BaseModel):
+    """A recording they sent. What is said in it is the line's `text`, so whatever reads text reads
+    it; `transcription` says that a model wrote that text down, not the person: how it was said is
+    only in the recording."""
+
+    media: str | None  # the file's key (GET /observe/media/{key}); None: not kept, or forgotten
+    recorded: bool  # spoken into the app (a voice note); False: an audio file they shared
+    # writing: being written down | written: `text` is what is said | none: no words (nobody
+    # speaks, it could not be written down, or the runtime has no `transcribe`)
+    transcription: Literal["writing", "written", "none"]
 
 
 class LocationPart(BaseModel):
@@ -539,9 +570,10 @@ class Line(BaseModel):
     code: bool = False
     # What kind of message it was, and its parts as the person saw them (with `text`, hidden
     # together). Ours: text | template | image | location | choices | contact | link. Theirs:
-    # the channel's kind (text, interactive, button, image, location, ...).
+    # the channel's kind (text, interactive, button, image, audio, location, ...).
     kind: str = "text"
     image: ImagePart | None = None
+    audio: AudioPart | None = None
     location: LocationPart | None = None
     choices: ChoicesPart | None = None
     contact: ContactPart | None = None
@@ -613,6 +645,7 @@ def conversation(
         select(
             i.c.id,
             i.c.received_at,
+            i.c.ingested_at,
             i.c.text,
             i.c.processed_at,
             i.c.kind,
@@ -647,6 +680,7 @@ def conversation(
         Line(id=f"in:{r.id}", at=r.received_at, direction="in", text=r.text, turn_id=None,
              author="person", reply_to=ours.get(r.reply_to) if r.reply_to else None,
              pending=r.processed_at is None,
+             audio=_audio(r) if r.kind in VOICE_KINDS else None,
              **_theirs(r.kind, r.payload, r.media))
         for r in ins
     ]  # fmt: skip
@@ -667,8 +701,8 @@ def conversation(
     ]
     lines.sort(key=lambda line: line.at)
     if not show_text:  # the parts carry what was said, so they go with the text
-        hidden = {"text": None, "image": None, "location": None, "choices": None, "contact": None,
-                  "link": None}  # fmt: skip
+        hidden = {"text": None, "image": None, "audio": None, "location": None, "choices": None,
+                  "contact": None, "link": None}  # fmt: skip
         lines = [line.model_copy(update=hidden) for line in lines]
 
     # Per turn: the inbound messages it answered (processed when the turn finished) and its sends.
