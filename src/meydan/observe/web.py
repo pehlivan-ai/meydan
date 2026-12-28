@@ -7,15 +7,17 @@ Every endpoint needs a signed-in principal; scopes are enforced by the read mode
 the same models' changes, live (meydan.conversations): ids and statuses, filtered per reader.
 """
 
+import re
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.sse import EventSourceResponse
 
 from meydan.auth.core import Principal
 from meydan.auth.web import Auth
+from meydan.bus import PermanentError
 from meydan.conversations import PREFIX, PRESENCE, hears, reader, reader_name
 from meydan.live import Presence
 from meydan.live import web as live_web
@@ -31,7 +33,26 @@ from meydan.observe.query import (
     Problem,
     TemplateRow,
 )
+from meydan.speech import to_mp3
 from meydan.visibility import Visibility
+
+
+def _file(data: bytes, mime: str, wanted: str | None) -> Response:
+    """The file, or the one part of it that a `Range` header asks for (RFC 9110, 14)."""
+    headers = {"Cache-Control": "private, max-age=3600", "Accept-Ranges": "bytes"}
+    asked = re.fullmatch(r"bytes=(\d*)-(\d*)", wanted or "")
+    if asked is None or asked.group(0) == "bytes=-":  # none, or not one we serve: all of it
+        return Response(data, media_type=mime, headers=headers)
+    first, last, size = asked[1], asked[2], len(data)
+    if first and last and int(last) < int(first):  # not a range at all
+        return Response(data, media_type=mime, headers=headers)
+    start = int(first) if first else max(size - int(last), 0)  # "-500": the last 500 bytes
+    end = min(int(last), size - 1) if first and last else size - 1
+    if start > end:
+        headers["Content-Range"] = f"bytes */{size}"
+        return Response(status_code=416, headers=headers)
+    headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    return Response(data[start : end + 1], status_code=206, media_type=mime, headers=headers)
 
 
 def routes(auth: Auth, visibility: Visibility = NEED_TO_KNOW, media_store=None) -> APIRouter:
@@ -102,13 +123,26 @@ def routes(auth: Auth, visibility: Visibility = NEED_TO_KNOW, media_store=None) 
         return found
 
     @router.get("/media/{key}", response_class=Response)
-    def media(person: signed_in, key: str) -> Response:
-        """A file we sent (an image), shown as the conversation it went out in is shown."""
+    def media(
+        person: signed_in,
+        key: str,
+        form: Annotated[Literal["mp3"] | None, Query(alias="as")] = None,
+        wanted: Annotated[str | None, Header(alias="Range")] = None,
+    ) -> Response:
+        """A file in a conversation (an image we sent, a photo or a recording someone sent us),
+        shown as the conversation it is in is shown. A part of it with `Range`: a player asks for
+        parts, and Safari plays nothing without them. `?as=mp3`: a recording for a player that
+        can't play it as it came (voice notes are Ogg)."""
         found = read(query.media, person, key, store=media_store)
         if found is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found.")
         data, mime = found
-        return Response(data, media_type=mime, headers={"Cache-Control": "private, max-age=3600"})
+        if form == "mp3" and mime != "audio/mpeg":
+            try:
+                data, mime = to_mp3(data), "audio/mpeg"
+            except PermanentError as e:
+                raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, str(e)) from e
+        return _file(data, mime, wanted)
 
     @router.get("/costs")
     def costs(person: signed_in, days: Annotated[int, Query(ge=1, le=366)] = 30) -> CostReport:

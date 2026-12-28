@@ -144,6 +144,9 @@ class RuntimeConfig:
     # meydan.media.receive) so an agent can see it and the team can open it. Kinds by the
     # channel's name for them; empty: nothing is fetched.
     fetch_media: frozenset[str] = frozenset({"image"})
+    # The longest one voice message may take to be written down (Runtime(transcribe=)). The turn
+    # doesn't wait longer than `ingest_wait_s` for it.
+    transcribe_timeout_s: float = 60.0
     image_max_edge: int = 1568  # a received photo's long edge once kept (meydan.media)
     # How long received files are kept; None: until the app deletes them. Swept hourly.
     keep_received: timedelta | None = None

@@ -47,6 +47,7 @@ Requires the `llm` extra (and `runtime`, for `handler`).
 import asyncio
 import functools
 import inspect
+import logging
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
@@ -70,6 +71,8 @@ from meydan.clock import Clock
 from meydan.observe.context import acted, current_turn
 from meydan.runtime.conversation import Said
 from meydan.tools import ToolContext, ToolError
+
+log = logging.getLogger(__name__)
 
 Context = Callable[[RunContext[Any]], AbstractContextManager[ToolContext]]
 
@@ -343,10 +346,16 @@ class AgentHandler:
         images: bool = False,
         history_images: int = 0,
         problems: Any = None,
+        audio: bool = False,
     ):
+        if audio:
+            from meydan.speech import must_hear  # noqa: PLC0415
+
+            must_hear(getattr(agent, "model", None))
         self.agent = agent
         self.problems = problems  # meydan.problems.Policy: which problems the agent reads
         self.images, self.history_images = images, history_images
+        self.audio = audio  # the turn's recordings go to the model, beside their words
         self.engine, self.tables = engine, tables
         self.deps, self.clock, self.now, self.said = deps, clock, now, said
         self._messages = messages
@@ -402,22 +411,53 @@ class AgentHandler:
 
     def content(self, turn: Any) -> str | list[Any]:
         """The prompt, with the turn's photos in front of it when the model sees images
-        (`images=True`): bytes from meydan.media, each labelled when there are several."""
+        (`images=True`) and its recordings when it hears (`audio=True`): bytes from meydan.media,
+        each labelled when there are several of its kind."""
         text = self.prompt(turn)
         keys = [m.media for m in turn.messages if getattr(m, "media", None)]
-        if not self.images or not keys or self.engine is None:
+        if not (self.images or self.audio) or not keys or self.engine is None:
             return text
-        found = self._load(keys)
         parts: list[Any] = []
-        for n, key in enumerate(k for k in keys if k in found):
-            if len(found) > 1:
-                parts.append(f"Image {n + 1}:")
-            data, mime = found[key]
-            parts.append(BinaryContent(data=data, media_type=mime))
+        for wanted, kind, label in (
+            (self.images, "image/", "Image"),
+            (self.audio, "audio/", "Voice message"),
+        ):
+            found = self._load(self._of(keys, kind)) if wanted else {}
+            for n, key in enumerate(k for k in keys if k in found):
+                if len(found) > 1:
+                    parts.append(f"{label} {n + 1}:")
+                data, mime = found[key]
+                if kind == "audio/":
+                    heard = self._heard(data, mime)
+                    if heard is None:
+                        continue
+                    data, mime = heard
+                parts.append(BinaryContent(data=data, media_type=mime))
         return [*parts, text] if parts else text
 
+    def _heard(self, data: bytes, mime: str) -> tuple[bytes, str] | None:
+        """A recording as this agent's model reads it; None when it can't be made so (its words,
+        if they were written down, are in the text)."""
+        from meydan.bus import PermanentError  # noqa: PLC0415
+        from meydan.speech import ready  # noqa: PLC0415
+
+        try:
+            return ready(data, mime, self.agent.model)
+        except PermanentError as e:
+            log.warning("a voice message is left out of the prompt: %s", e)
+            return None
+
+    def _of(self, keys: list[str], kind: str) -> list[str]:
+        """Those of `keys` whose file is of this type ("image/", "audio/"), in their order."""
+        m = self.tables.media
+        with self.engine.connect() as conn:
+            rows = conn.execute(m.select().with_only_columns(m.c.key, m.c.mime)
+                                .where(m.c.key.in_(keys)))  # fmt: skip
+            mimes = {r.key: r.mime for r in rows}
+        return [k for k in keys if mimes.get(k, "").startswith(kind)]
+
     def _load(self, keys: Iterable[str]) -> dict[str, tuple[bytes, str]]:
-        """Photos by key, read from meydan.media; a file that is gone is left out."""
+        """Files by key, read from meydan.media; a file that is gone is left out."""
         from meydan import media  # noqa: PLC0415
 
         found: dict[str, tuple[bytes, str]] = {}
@@ -462,8 +502,10 @@ class AgentHandler:
     def history(self, turn: Any) -> list[ModelMessage]:
         """The conversation so far, as the model is given it. None without a database."""
         lines, _ = self._split(self._lines(turn))
-        keys = [x.media for x in lines if x.media and x.direction == "in"]
-        recent = keys[-self.history_images :] if self.images and self.history_images else []
+        recent: list[str] = []
+        if self.images and self.history_images:
+            keys = [x.media for x in lines if x.media and x.direction == "in"]
+            recent = self._of(keys, "image/")[-self.history_images :] if keys else []
         return history(lines, self._load(recent) if recent else None)
 
     async def run(
@@ -614,7 +656,9 @@ def handler(agent: Any, **options: Any) -> AgentHandler:
     that there was none), `messages(output, turn)` (what a reply sends; left out: its bubbles),
     `history_lines`, `timeout_s`, `since(turn)` (no history before this moment), `images` (the
     turn's photos go to the model; only for a model that reads images) and `history_images` (the
-    last N photos of the history too), `problems` (a meydan.problems.Policy: the problems the
-    agent reads as notes in the conversation). `now`, `said` and
-    `messages` may read the app's database: they run off the event loop."""
+    last N photos of the history too), `audio` (the turn's voice messages go to the model as they
+    were spoken, beside their words; only for a model that hears, else ValueError: docs/media.md),
+    `problems` (a meydan.problems.Policy: the problems the agent reads as notes in the
+    conversation). `now`, `said` and `messages` may read the app's database: they run off the
+    event loop."""
     return AgentHandler(agent, **options)

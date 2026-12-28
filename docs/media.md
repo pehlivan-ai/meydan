@@ -146,6 +146,61 @@ Why this shape (the research behind it):
 - **Keep it yourself.** Neither WhatsApp (7 days) nor Telegram promises to keep a file; the team
   may want to see it later, and retention is the app's decision.
 
-Not here yet: other kinds (documents, audio, video: `fetch_media` takes their names once a channel
+## Voice messages (`meydan.speech`)
+
+People speak instead of typing. meydan handles the recording in two ways, and an app can use both:
+
+```python
+from meydan.speech import transcriber
+
+listener = transcriber(llm.model("vertex:gemini-3.5-flash@global"), settings={"thinking": False})
+Runtime(engine, tables, channel, reply, transcribe=listener)  # its words are the message's text
+reply = handler(agent, engine=engine, tables=tables, audio=True)  # the agent hears it itself
+```
+
+| Your situation | Use | Why |
+|---|---|---|
+| any agent, and most apps | `transcribe=` | the words become the message's `text`, so timing, history, the list and the team's screen read them; the agent's model may be one that reads only text |
+| how it is said matters (a language lesson, singing) and the agent's model hears | both | the agent gets the recording with its words; history and the team still read the words |
+| the recordings may not go to a model | neither | the agent sees `[audio]`: say in its instructions what to do then |
+| only `audio=True` | not advised | everything but the agent's own turn sees an empty message |
+
+- **The agent reads `[audio] the words`** (`[voice]` on Telegram). `[audio]` alone: there are no
+  words. Tell the agent what to say then, such as asking the person to write.
+- **The turn waits for the words** up to `ingest_wait_s` (20 s unless you set it). Set it higher
+  when you use `transcribe=` (45 s, for example). `transcribe_timeout_s` (60 s) ends one try. A long
+  recording does not hold up other people's messages.
+- **Nothing is guessed.** The transcriber is not given a list of words to expect: with one, a
+  model wrote whole sentences for a recording with nothing in it.
+- **Your own transcriber** is an async function from a `Recording` to its words. Raise
+  `PermanentError` when trying again can't help.
+
+**Formats.** A voice note is Ogg (Opus). An audio file that someone shares can be AAC, AMR, M4A or
+MP3. meydan keeps what was sent, and gives a model a copy in MP3 only when that model does not read
+the type (`speech.ready`; extra `speech`, PyAV). Behind `openrouter:` and `vertex-openai:` nothing
+says that a model is deaf, so only models that were heard to hear are accepted (`CHAT_HEARS`);
+another one is a `ValueError` at startup.
+
+**On a screen.** The line has an `audio` part ([observe](observe.md#a-conversation-as-the-person-saw-it)):
+
+| Field | Says |
+|---|---|
+| `media` | the recording's key; null when it is not kept (`keep_received`) |
+| `recorded` | true: spoken into the app; false: a file they shared |
+| `words` | `writing`: show that it is being written down; `written`: `text` is what is said, so say that it was written from the recording; `none`: there are no words, show the player alone |
+
+`GET /observe/media/{media}` plays it. It answers `Range`, which Safari needs and which moving
+inside a recording needs. Safari plays Ogg only since 18.4: offer `?as=mp3` as the second source.
+
+```html
+<audio controls preload="none">
+  <source src="/observe/media/KEY" type="audio/ogg; codecs=opus">
+  <source src="/observe/media/KEY?as=mp3" type="audio/mpeg">
+</audio>
+```
+
+Keep `preload="none"`: opening someone else's recording is audited, so load it when it is played.
+
+Not here yet: other kinds (documents, video: `fetch_media` takes their names once a channel
 downloads them and an agent can use them), Instagram attachments, and cleaning up files we sent
 that are no longer used.

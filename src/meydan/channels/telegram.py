@@ -155,15 +155,18 @@ class Telegram:
 
     async def download_media(self, message: Inbound) -> tuple[bytes, str] | None:
         """The file someone sent in `message`: a photo's largest size, or a document (a photo
-        sent uncompressed, among others), via `getFile` and the file URL (valid at least an
-        hour). None when it carries none."""
+        sent uncompressed, among others) or a recording, via `getFile` and the file URL (valid at
+        least an hour). None when it carries none."""
         payload = message.payload or {}
         sizes = payload.get("photo") or []
         doc = payload.get("document") or {}
+        sound = payload.get("voice") or payload.get("audio") or {}
         if sizes:
             file_id, mime = sizes[-1]["file_id"], "image/jpeg"  # Telegram re-encodes photos
         elif doc.get("file_id"):
             file_id, mime = doc["file_id"], doc.get("mime_type") or "application/octet-stream"
+        elif sound.get("file_id"):
+            file_id, mime = sound["file_id"], sound.get("mime_type") or "audio/ogg"
         else:
             return None
         bot = message.to.value
@@ -356,7 +359,8 @@ def parse_messages(bot: str, updates: Iterable[dict[str, Any]]) -> list[Inbound]
             mid = f"{bot}:{m['chat']['id']}:{m['message_id']}"
             kind = (
                 "text" if "text" in m else "image" if "photo" in m
-                else "document" if "document" in m else "unknown"
+                else "document" if "document" in m else "voice" if "voice" in m
+                else "audio" if "audio" in m else "unknown"
             )  # fmt: skip
             out.append(
                 Inbound(

@@ -41,6 +41,11 @@ api = [
 media = [
     "pillow>=11",
 ]
+# Voice messages in a format the model doesn't read, converted for it (meydan.speech). PyAV brings
+# FFmpeg's libraries with it. Without it such a recording stays without words.
+speech = [
+    "av>=16",
+]
 # Model layer: provider-agnostic models with fallback, retries and backpressure.
 llm = [
     "httpx>=0.28",

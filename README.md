@@ -180,6 +180,7 @@ turn on ([how, and measured](docs/wake.md#meydan-app-platforms)).
 | `meydan.timing` | When the agent writes: after each message, the person's and its own, send now or wait, until when and why. The app says its ways to wait in plain words (`Timing(model, [reply_after(...), follow_up_after(...)])`; meydan suggests no set, docs/timing.md has an example); one knob (`patience`), follow-ups on or off, and switched from the environment without a release (`Timing.from_env`). | [timing](docs/timing.md) | experimental (`runtime`, `agent`) |
 | `meydan.reply` | A reply as bubbles, then attachments (a map pin, a photo, a contact card, a link button, choices). The model names a thing, and your code finds it. The shape is checked where the model makes it. | [reply](docs/reply.md) | available |
 | `meydan.media` | Files that you send, kept once by their SHA-256, in a store that you choose (Postgres by default). | [media](docs/media.md) | available |
+| `meydan.speech` | Voice messages: written down as they arrive, so every agent and the team read them; or heard by a model that hears. A recording is converted when the model needs it. | [media](docs/media.md#voice-messages-meydanspeech) | experimental (`llm`, `speech`) |
 | `meydan.tools` | The tool contract: the person comes from the channel, never from the model. | `meydan.tools` docstring | available |
 | `meydan.llm` | Models from spec strings (`openrouter:…`, `vertex:…`, `vertex-openai:…`), a fallback chain, a concurrency limit per provider, one retry layer, one setting for how much the model thinks. | [llm](docs/llm.md) | available |
 | `meydan.clock` | The one place that converts time and writes dates for people. | `meydan.clock` docstring | available |
@@ -333,6 +334,7 @@ Each recipe is a few lines in your app. The docs have the code.
 | bring in a second WhatsApp number and watch its health | `python -m meydan.cli numbers` | [endpoints](docs/endpoints.md) |
 | send a map pin, a photo, a contact card, a link button or choices after the bubbles | `meydan.reply` attachments | [reply](docs/reply.md#attachments-what-goes-after-the-bubbles) |
 | send a file that you keep in your own storage | `meydan.media` | [media](docs/media.md) |
+| understand voice messages, and let the team play them | `meydan.speech` | [media](docs/media.md#voice-messages-meydanspeech) |
 | let a person on the team take over a conversation | `meydan.operator` | [operator](docs/operator.md) |
 | let the agent leave a conversation to a person, with a time limit if you want one | `meydan.handoff` | [handoff](docs/handoff.md) |
 | let the agent help a person on the team who is answering | `meydan.assist` | [assist](docs/assist.md) |

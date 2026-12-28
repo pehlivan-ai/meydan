@@ -28,9 +28,16 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import Connection, Engine, func, select
 
-from meydan.channels.base import Inbound, Outbound, StatusUpdate, TemplateUpdate
+from meydan.channels.base import (
+    VOICE_KINDS,
+    Inbound,
+    Outbound,
+    StatusUpdate,
+    TemplateUpdate,
+)
 from meydan.runtime import _gc, ingest
 from meydan.runtime.conversation import Said, transcript
+from meydan.speech import Transcribe
 
 if TYPE_CHECKING:
     from meydan.bus import Subscriber
@@ -110,6 +117,7 @@ class Runtime:
         subscribers: "Sequence[Subscriber]" = (),
         timing: "Timing | None" = None,
         review: "Review | None" = None,
+        transcribe: Transcribe | None = None,
     ):
         self.engine = engine
         self.t = tables
@@ -127,6 +135,11 @@ class Runtime:
                 hold_new_s=timing.hold_new_s,
                 max_wait_s=max(self.cfg.max_wait_s, timing.most.total_seconds()),
             )
+        # Writes voice messages down as they arrive (meydan.speech.transcriber), so it
+        # fetches them too.
+        self.transcribe = transcribe
+        if transcribe is not None:
+            self.cfg = replace(self.cfg, fetch_media=self.cfg.fetch_media | VOICE_KINDS)
         self.presence = Presence.of(self.cfg.presence)
         # While someone of the team is in a conversation the agent's reply waits for them.
         self.review = review
