@@ -24,6 +24,8 @@ uv tool install meydan
 meydan auth login --app https://app.example.com
 ```
 
+The command is experimental: its commands and their output can change in each release.
+
 If you do not have [uv](https://docs.astral.sh/uv/), one line installs both:
 
 ```

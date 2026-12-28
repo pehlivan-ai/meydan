@@ -14,6 +14,8 @@ uv tool install meydan
 meydan auth login --app https://app.example.com
 ```
 
+The command is experimental: its commands and their output can change in each release.
+
 ## The framework
 
 In the app that you build:

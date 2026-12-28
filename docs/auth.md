@@ -100,7 +100,8 @@ from meydan.auth.client import call
 
 
 def add(top):
-    rooms = top.add_parser("rooms", help="the rooms of this app")
+    about = "the rooms of this app"  # its line when you type only `meydan`
+    rooms = top.add_parser("rooms", help=about, description=about)
     rooms.set_defaults(run=show)
 
 

@@ -178,6 +178,16 @@ def test_an_app_adds_its_own_commands(capsys):
     assert capsys.readouterr().out == "the garden\n"
 
 
+def test_only_the_command_says_what_you_can_do(capsys):
+    def add(top):
+        top.add_parser("rooms", description="the rooms of this app")
+
+    cli.main([], more=[add])
+    shown = capsys.readouterr().out
+    assert shown.startswith(cli.ABOUT)
+    assert "meydan auth " in shown and "the rooms of this app" in shown
+
+
 def test_the_terminal_side_needs_no_extra():
     """Signing in must not need a database driver or a web framework."""
     code = (

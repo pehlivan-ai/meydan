@@ -5,6 +5,13 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+### Changed
+- Only `meydan` says what you can do, instead of an error.
+- `meydan.cli` is a folder now, one file for each topic. `meydan` and `python -m meydan.cli` work as
+  before.
+- The command is experimental: its commands and their output can change in each release.
+
+No migration.
 
 ## [0.110.0] - 2026-12-28
 ### Added
