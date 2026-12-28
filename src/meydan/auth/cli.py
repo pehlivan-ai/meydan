@@ -24,7 +24,8 @@ ASK_EVERY_S = 2
 
 
 def add(top: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    auth = top.add_parser("auth", help="sign in to an app, from this terminal")
+    about = "sign in to an app, from this terminal"
+    auth = top.add_parser("auth", help=about, description=about)
     commands = auth.add_subparsers(dest="cmd", required=True)
     for name, run, about in (
         ("login", login, "sign in: you get a code, and send it from your phone"),

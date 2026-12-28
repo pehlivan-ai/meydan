@@ -1,5 +1,6 @@
 """meydan's commands: sign in to an app, and look after our own numbers and email addresses.
 
+    meydan                      # what you can do here
     meydan auth login --app https://app.example.com
     meydan auth status
     meydan auth logout
@@ -31,7 +32,7 @@ import asyncio
 import getpass
 import os
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from meydan.auth import cli as auth_cli
@@ -161,18 +162,30 @@ def _data(args: argparse.Namespace) -> None:
         engine.dispose()
 
 
+def _start(topics: Mapping[str, argparse.ArgumentParser]) -> None:
+    """Only `meydan`: a short answer to "what can I do here?", not an error."""
+    print("Meydan is the town square: the place where people meet, talk and make plans.\n")
+    width = max(map(len, topics))
+    for name, topic in topics.items():
+        print(f"  meydan {name:{width}}  {topic.description or ''}".rstrip())
+    print("\nAdd --help to a command to see more.")
+
+
 # Adds one topic with its commands, and says what runs them: `set_defaults(run=...)`.
+# Its `description` is its line on the first screen.
 AddTopic = Callable[["argparse._SubParsersAction[argparse.ArgumentParser]"], None]
 
 
 def parser(more: Iterable[AddTopic] = ()) -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="meydan", description=__doc__.split("\n")[0])
     p.add_argument("--api-version", default="v25.0")
-    top = p.add_subparsers(dest="area", required=True)
+    top = p.add_subparsers(dest="area")
+    p.set_defaults(run=lambda _: _start(top.choices))
     for add_topic in (auth_cli.add, *more):
         add_topic(top)
 
-    numbers = top.add_parser("numbers", help="WhatsApp numbers of a business account")
+    about = "WhatsApp numbers of a business account"
+    numbers = top.add_parser("numbers", help=about, description=about)
     numbers.set_defaults(run=_numbers)
     n = numbers.add_subparsers(dest="cmd", required=True)
     n.add_parser("list").add_argument("--account", required=True, help="WABA id")
@@ -198,7 +211,8 @@ def parser(more: Iterable[AddTopic] = ()) -> argparse.ArgumentParser:
     copy.add_argument("source")
     copy.add_argument("target")
 
-    email = top.add_parser("email", help="our email addresses")
+    about = "our email addresses"
+    email = top.add_parser("email", help=about, description=about)
     email.set_defaults(run=_email)
     e = email.add_subparsers(dest="cmd", required=True)
     check = e.add_parser("check", help="MX, SPF, DKIM, DMARC of each address's domain")
@@ -206,7 +220,8 @@ def parser(more: Iterable[AddTopic] = ()) -> argparse.ArgumentParser:
     check.add_argument("--selector", action="append", default=[], help="DKIM selector")
     check.add_argument("--nameserver", help="ask this DNS server (e.g. behind a VPN)")
 
-    dat = top.add_parser("data", help="the role a simulation reads through (meydan.data)")
+    about = "the role a simulation reads through (meydan.data)"
+    dat = top.add_parser("data", help=about, description=about)
     dat.set_defaults(run=_data)
     d = dat.add_subparsers(dest="cmd", required=True)
     for name in ("sync", "open", "close"):
