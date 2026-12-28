@@ -9,22 +9,23 @@ those who asked for it, each at its own speed. Without animation the arrows say 
 
 from flow import OUT, THEMES
 
-W, H = 960, 420
+W, H = 960, 484
 FROM = (
-    (107, "Someone writes", "on a messaging app"),
-    (219, "Your app does something", "a booking, a payment"),
-    (331, "Another system", "someone enrolled there"),
+    (132, "Someone writes", "on a messaging app"),
+    (244, "Your app does something", "a booking, a payment"),
+    (356, "Another system", "someone enrolled there"),
 )
 # Examples, and room for more: what follows from an event is never a closed list.
 TO = (
-    (108, "Keep an outcome", "what it came to, for whom"),
-    (188, "Write to someone", "a touchpoint"),
-    (268, "Tell another system", "an ad network, a partner"),
-    (348, "Anything else", "your own subscriber"),
+    (110, "Pick the moment", "answer now, wait, follow up"),
+    (188, "Reach out first", "a touchpoint, on any channel"),
+    (266, "Bring in a person", "the team's phones ring"),
+    (344, "Teach the ads", "who came, not who clicked"),
+    (422, "Anything else", "your own subscriber"),
 )
-HEAR = ((1, 3), (0, 3), (0, 1, 2))  # who asked for each of the three: never simply everyone
-LEFT, MID, RIGHT, Y = 250, 460, 712, 219
-BOX = (650, 22, 298, 376)  # the subscribers'
+HEAR = ((0, 2), (1, 3), (1, 3, 4))  # who asked for each of the three: never simply everyone
+LEFT, MID, RIGHT, Y = 250, 460, 712, 244
+BOX = (650, 22, 298, 448)  # the subscribers'
 SMALL, BIG = (34, 20, 18), (92, 53, 24)  # half width, half height, side height
 SLOT, DUR = 2.6, 7.8  # seconds for one thing, and for the three of them
 

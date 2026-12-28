@@ -300,13 +300,17 @@ Browser ─▶ auth (session) ─▶ access (roles → scopes) ─▶ visibility
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/bus-dark.svg">
-  <img alt="Someone writes, your app does something, or another system says that something happened there. Each is written once on the bus. The subscribers that asked for it hear of it and decide what follows: keep an outcome, write to someone, tell another system, or anything else." src="docs/assets/readme/bus-light.svg">
+  <img alt="Someone writes, your app does something, or another system says that something happened there. Each is written once on the bus. The subscribers that asked for it hear of it and decide what follows: pick the moment to answer, reach out first, bring in a person, teach the ads who came, or anything else." src="docs/assets/readme/bus-light.svg">
 </picture>
 
 A message, a booking in your app, news from another system: each is an event, written once. A
 **subscriber** says which events it wants, gets its own copy of each, and decides what follows, at
 its own pace. What writes an event does not know who listens. So you add what should follow, and
 change nothing that is already there ([bus](docs/bus.md)).
+
+The first four are built with parts of meydan: [timing](docs/timing.md),
+[touchpoints](docs/touchpoints.md), [notify](docs/notify.md), and [outcomes](docs/outcomes.md) with
+[marketing](docs/marketing.md).
 
 ## Recipes
 

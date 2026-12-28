@@ -32,7 +32,7 @@ every subscriber that wants it gets its own copy to handle, retried until it is 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/bus-dark.svg">
-  <img alt="Someone writes, your app does something, or another system says that something happened there. Each is written once on the bus. The subscribers that asked for it hear of it and decide what follows: keep an outcome, write to someone, tell another system, or anything else." src="assets/readme/bus-light.svg">
+  <img alt="Someone writes, your app does something, or another system says that something happened there. Each is written once on the bus. The subscribers that asked for it hear of it and decide what follows: pick the moment to answer, reach out first, bring in a person, teach the ads who came, or anything else." src="assets/readme/bus-light.svg">
 </picture>
 
 ```python
