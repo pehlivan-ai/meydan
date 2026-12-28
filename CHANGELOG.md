@@ -7,10 +7,10 @@ tables or APIs; the entry says how to upgrade).
 ## [Unreleased]
 ### Added
 - `meydan auth`: say who you are on this computer, with no account and no network. You get an id that
-  stays when your name changes. It also says where you are signed in.
+  stays when your name changes.
 
 ### Removed
-- `meydan auth status`: `meydan auth` says it.
+- `meydan auth status`. `login` and `logout` still work, but the help does not show them.
 
 ### Changed
 - Only `meydan` says what you can do, instead of an error.

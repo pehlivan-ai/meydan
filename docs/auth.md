@@ -76,15 +76,11 @@ Send this code from your phone:
 Waiting. The code is good for 5 minutes.
 Signed in to https://app.example.com, as Ayşe.
 
-$ meydan auth
-You are Ayşe.
-Signed in to https://app.example.com
-
 $ meydan auth logout
 ```
 
 - **Only `meydan auth`** says who you are on this computer, and needs no app. The first time, it asks
-  your name. A program says it: `meydan auth --name Ayşe`. The name proves nothing. `login` does.
+  your name. A program says it: `meydan auth --name Ayşe`. It has nothing to do with a sign-in.
 
 - **The app needs nothing new:** serve `auth.routes()` under `/auth`, and keep `received` on.
 - **An agent cannot sign in alone.** It runs `login` and shows the code. The person sends it, and the

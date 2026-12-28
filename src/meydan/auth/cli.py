@@ -1,11 +1,10 @@
-"""`meydan auth`: who you are. First on this computer, then to an app.
+"""`meydan auth`: who you are on this computer.
 
-    meydan auth                   # who you are, and where you are signed in
+    meydan auth                   # your name. The first time, it asks
     meydan auth --name Ayşe       # say it without a question, or change it
-    meydan auth login --app https://app.example.com
-    meydan auth logout
 
-Only `login` and `logout` need a network. `login` proves who you are, by a code from your phone.
+`login` and `logout` are another thing: they sign you in to an app, by a code from your phone. They
+work, but the help does not show them: their place in the command is still open.
 For the person at the keyboard, and for an agent that sets up an app for them: the agent runs
 `login` and shows the code, the person sends it. The app serves `Auth(...).routes()` under /auth.
 """
@@ -31,11 +30,11 @@ ASK_EVERY_S = 2
 
 
 def add(top: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
-    about = "who you are, here and in the apps you sign in to"
+    about = "who you are, on this computer"
     auth = top.add_parser("auth", help=about, description=about)
     auth.add_argument("--name", help="your name, to set it or to change it")
     auth.set_defaults(run=who)
-    commands = auth.add_subparsers(dest="cmd")
+    commands = auth.add_subparsers(dest="cmd", help=argparse.SUPPRESS)
     for name, run, about in (
         ("login", login, "sign in: you get a code, and send it from your phone"),
         ("logout", logout, "end the session"),
@@ -60,8 +59,6 @@ def who(args: argparse.Namespace) -> None:
         else:
             now = me.call_me(_ask() if args.name is None else args.name)
             print(f"Hello {now.name}. This is kept only on this computer.")
-        for app in Sessions().apps():
-            print(f"Signed in to {app}")
 
 
 def _ask() -> str:

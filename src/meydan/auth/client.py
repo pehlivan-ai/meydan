@@ -118,9 +118,6 @@ class Sessions:
     def current(self) -> str | None:
         return self._read()["current"]
 
-    def apps(self) -> list[str]:
-        return list(self._read()["tokens"])
-
     def token(self, app: str) -> str:
         found = self._read()["tokens"].get(app)
         if not found:

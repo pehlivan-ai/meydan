@@ -201,10 +201,9 @@ def test_who_you_are_on_this_computer(tmp_path, monkeypatch, capsys):
     cli.main(["auth", "--name", " Ayşe Kaya "])
     assert json.loads(file.read_text()) == {"id": first["id"], "name": "Ayşe Kaya"}
 
-    Sessions().keep("https://app.example.com", "a token")
     capsys.readouterr()
     cli.main(["auth"])
-    assert capsys.readouterr().out == "You are Ayşe Kaya.\nSigned in to https://app.example.com\n"
+    assert capsys.readouterr().out == "You are Ayşe Kaya.\n"
 
 
 def test_the_terminal_side_needs_no_extra():
