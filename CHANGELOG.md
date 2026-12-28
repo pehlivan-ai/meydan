@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+
+## [0.110.0] - 2026-12-28
 ### Added
 - What an external system says is a fact on the bus too: every event a live integration accepts, under
   its `type` (`school/1.enrolled`). Outcomes, and through them marketing, and the app's own
