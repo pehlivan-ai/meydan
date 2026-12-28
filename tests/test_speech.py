@@ -17,6 +17,8 @@ from pydantic_ai import Agent
 from pydantic_ai.messages import BinaryContent, ModelResponse, ToolCallPart
 from pydantic_ai.models.fallback import FallbackModel
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.openai import OpenAIProvider
 from sqlalchemy import func, select, text, update
 
 from meydan import speech
@@ -117,7 +119,10 @@ def test_each_model_is_given_what_it_reads(monkeypatch):
     llm = models()
     gemini = llm.model("openrouter:google/gemini-3.5-flash")
     deaf = llm.model("openrouter:deepseek/deepseek-v4.1-flash")
-    also_deaf = llm.model("vertex-openai:deepseek-ai/deepseek-v4.1-flash-1017-maas")
+    # as `vertex-openai:` makes it, without Google's credentials
+    also_deaf = OpenAIChatModel(
+        "deepseek-ai/deepseek-v4.1-flash-1017-maas", provider=OpenAIProvider(api_key="k")
+    )
     assert speech.takes(gemini) == {"audio/mpeg", "audio/wav"}
     assert not speech.takes(deaf) and not speech.takes(also_deaf)
     assert not speech.takes(FallbackModel(gemini, deaf))  # the deaf one may be the one to answer
