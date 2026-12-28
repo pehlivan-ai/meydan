@@ -5,6 +5,8 @@ versions follow [Semantic Versioning](https://semver.org/) (before 1.0, a minor 
 tables or APIs; the entry says how to upgrade).
 
 ## [Unreleased]
+
+## [0.111.0] - 2026-12-28
 ### Added
 - Voice messages (`meydan.speech`, experimental). `Runtime(transcribe=transcriber(model))` writes
   them down as they arrive: the words are the message's text, for the agent, timing, history and the
