@@ -300,12 +300,13 @@ Browser ─▶ auth (session) ─▶ access (roles → scopes) ─▶ visibility
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/bus-dark.svg">
-  <img alt="Three places where things happen: someone writes, your app does something, another system says that someone enrolled. Each is written once on the bus, and outcomes, marketing and your own code each hear of it." src="docs/assets/readme/bus-light.svg">
+  <img alt="Someone writes, your app does something, or another system says that something happened there. Each is written once on the bus. The subscribers that asked for it hear of it and decide what follows: keep an outcome, write to someone, tell another system, or anything else." src="docs/assets/readme/bus-light.svg">
 </picture>
 
-A message, a booking in your app, news from another system: each is written once, and every part
-that cares gets its own copy, at its own pace. The part that writes it does not know who listens. So
-you add what should follow, and change nothing that is already there ([bus](docs/bus.md)).
+A message, a booking in your app, news from another system: each is an event, written once. A
+**subscriber** says which events it wants, gets its own copy of each, and decides what follows, at
+its own pace. What writes an event does not know who listens. So you add what should follow, and
+change nothing that is already there ([bus](docs/bus.md)).
 
 ## Recipes
 

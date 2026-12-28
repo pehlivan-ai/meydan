@@ -1,41 +1,45 @@
 """Write the README's picture of the bus, in a light and a dark variant: things happen in three
-places, each is written once, and whoever cares hears of it.
+places, each is written once, and the subscribers that asked for it decide what follows.
 
     uv run python scripts/readme_assets/bus.py
 
 Same blocks, colours and SMIL animation as flow.py: one thing happens at a time, and it reaches
-the three who hear of it at three speeds. Without animation the arrows say the same.
+those who asked for it, each at its own speed. Without animation the arrows say the same.
 """
 
 from flow import OUT, THEMES
 
-W, H = 960, 372
-ROWS = (64, 176, 288)
+W, H = 960, 420
 FROM = (
-    ("Someone writes", "on a messaging app"),
-    ("Your app does something", "a booking, a payment"),
-    ("Another system", "someone enrolled there"),
+    (107, "Someone writes", "on a messaging app"),
+    (219, "Your app does something", "a booking, a payment"),
+    (331, "Another system", "someone enrolled there"),
 )
+# Examples, and room for more: what follows from an event is never a closed list.
 TO = (
-    ("Outcomes", "what it came to, for whom"),
-    ("Marketing", "tells the ad networks"),
-    ("Your own code", "whatever should follow"),
+    (108, "Keep an outcome", "what it came to, for whom"),
+    (188, "Write to someone", "a touchpoint"),
+    (268, "Tell another system", "an ad network, a partner"),
+    (348, "Anything else", "your own subscriber"),
 )
-LEFT, MID, RIGHT = 262, 480, 698
+HEAR = ((1, 3), (0, 3), (0, 1, 2))  # who asked for each of the three: never simply everyone
+LEFT, MID, RIGHT, Y = 250, 460, 712, 219
+BOX = (650, 22, 298, 376)  # the subscribers'
 SMALL, BIG = (34, 20, 18), (92, 53, 24)  # half width, half height, side height
 SLOT, DUR = 2.6, 7.8  # seconds for one thing, and for the three of them
 
 
-def block(x: int, y: int, size: tuple[int, int, int], t: dict) -> str:
+def block(x: int, y: int, size: tuple[int, int, int], t: dict, open_: bool = False) -> str:
     w, h, d = size
     faces = {
         "left": f"{x - w},{y} {x},{y + h} {x},{y + h + d} {x - w},{y + d}",
         "right": f"{x + w},{y} {x},{y + h} {x},{y + h + d} {x + w},{y + d}",
         "top": f"{x},{y - h} {x + w},{y} {x},{y + h} {x - w},{y}",
     }
+    dashes = 'stroke-dasharray="3 4" ' if open_ else ""  # a place still open
     return "".join(
-        f'<polygon points="{p}" fill="{t[face]}" stroke="{t["edge"]}" stroke-width="1" '
-        f'stroke-linejoin="round"/>'
+        f'<polygon points="{p}" fill="{"none" if open_ else t[face]}" stroke="{t["edge"]}" '
+        f'stroke-width="1" {dashes}stroke-linejoin="round"/>'
         for face, p in faces.items()
     )
 
@@ -75,32 +79,36 @@ def dot(d: str, color: str, start: float, seconds: float) -> str:
 
 
 def render(t: dict) -> str:
-    y = ROWS[1]
-    # Each comes in, and leaves, at its own height on the square.
-    ports, reach = (y - 20, y, y + 42), (BIG[0] - 34, BIG[0], BIG[0] - 32)
-    in_ = [path(LEFT + 42, r, MID - w - 6, p) for r, p, w in zip(ROWS, ports, reach, strict=True)]
-    out = [path(MID + w + 6, p, RIGHT - 42, r) for r, p, w in zip(ROWS, ports, reach, strict=True)]
+    # Each comes in at its own height on the square; what goes out leaves from one corner.
+    ports, reach = (Y - 20, Y, Y + 42), (BIG[0] - 34, BIG[0], BIG[0] - 32)
+    ends = [(MID - w - 6, p) for w, p in zip(reach, ports, strict=True)]
+    in_ = [path(LEFT + 42, row[0], *end) for row, end in zip(FROM, ends, strict=True)]
+    out = [path(MID + BIG[0] + 6, Y, RIGHT - 42, row[0]) for row in TO]
+    x, y, w, h = BOX
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" '
         "font-family=\"-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, "
-        'sans-serif">'
+        'sans-serif">',
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="none" '
+        f'stroke="{t["line"]}" stroke-width="1.5"/>',
+        label(x + 24, y + 28, "start", "Subscribers", "each decides what follows", t),
     ]
-    for d, p, w in zip(in_, ports, reach, strict=True):
-        parts.append(arrow(d, MID - w - 6, p, t))
-    for d, r in zip(out, ROWS, strict=True):
-        parts.append(arrow(d, RIGHT - 42, r, t))
-    parts.append(block(MID, y, BIG, t))
-    parts.append(label(MID, y + BIG[1] + BIG[2] + 28, "middle", "The bus", "written once", t))
-    for r, (name, note) in zip(ROWS, FROM, strict=True):
-        parts.append(block(LEFT, r, SMALL, t))
-        parts.append(label(LEFT - 50, r + 2, "end", name, note, t))
-    for r, (name, note) in zip(ROWS, TO, strict=True):
-        parts.append(block(RIGHT, r, SMALL, t))
-        parts.append(label(RIGHT + 50, r + 2, "start", name, note, t))
+    for d, end in zip(in_, ends, strict=True):
+        parts.append(arrow(d, *end, t))
+    for d, row in zip(out, TO, strict=True):
+        parts.append(arrow(d, RIGHT - 42, row[0], t))
+    parts.append(block(MID, Y, BIG, t))
+    parts.append(label(MID, Y + BIG[1] + BIG[2] + 28, "middle", "The bus", "written once", t))
+    for row, name, note in FROM:
+        parts.append(block(LEFT, row, SMALL, t))
+        parts.append(label(LEFT - 50, row + 2, "end", name, note, t))
+    for row, name, note in TO:
+        parts.append(block(RIGHT, row, SMALL, t, open_=row == TO[-1][0]))
+        parts.append(label(RIGHT + 50, row + 2, "start", name, note, t))
     for i, d in enumerate(in_):
         parts.append(dot(d, t["msg"], i * SLOT, 0.9))
-        for d_out, seconds in zip(out, (0.8, 1.1, 1.4), strict=True):
-            parts.append(dot(d_out, t["reply"], i * SLOT + 1.0, seconds))
+        for n, who in enumerate(HEAR[i]):
+            parts.append(dot(out[who], t["reply"], i * SLOT + 1.0, 0.8 + 0.3 * n))
     parts.append("</svg>")
     return "\n".join(parts) + "\n"
 
