@@ -40,6 +40,7 @@ from meydan.auth import cli as auth_cli
 if TYPE_CHECKING:
     from meydan.channels.base import EndpointUpdate
 
+ABOUT = "The official CLI for building applications that are native to communication channels."
 PROFILE_FIELDS = ("about", "address", "description", "email", "vertical")
 
 
@@ -164,7 +165,7 @@ def _data(args: argparse.Namespace) -> None:
 
 def _start(topics: Mapping[str, argparse.ArgumentParser]) -> None:
     """Only `meydan`: a short answer to "what can I do here?", not an error."""
-    print("Meydan is the town square: the place where people meet, talk and make plans.\n")
+    print(f"{ABOUT}\n")
     width = max(map(len, topics))
     for name, topic in topics.items():
         print(f"  meydan {name:{width}}  {topic.description or ''}".rstrip())
@@ -177,7 +178,7 @@ AddTopic = Callable[["argparse._SubParsersAction[argparse.ArgumentParser]"], Non
 
 
 def parser(more: Iterable[AddTopic] = ()) -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="meydan", description=__doc__.split("\n")[0])
+    p = argparse.ArgumentParser(prog="meydan", description=ABOUT)
     p.add_argument("--api-version", default="v25.0")
     top = p.add_subparsers(dest="area")
     p.set_defaults(run=lambda _: _start(top.choices))
