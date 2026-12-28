@@ -346,16 +346,16 @@ async def test_a_screen_is_told_where_the_words_come_from(db):
 
     rt, _ = hearing(db, write)
     receive(rt, [voice_message("w1"), voice_message("w2")])
-    assert [(x.audio.words, x.audio.media) for x in lines_of(rt)] == [("writing", None)] * 2
+    assert [(x.audio.transcription, x.audio.media) for x in lines_of(rt)] == [("writing", None)] * 2
     await rt.bus_once()
     # they arrived in one moment, so in no order
-    first, second = sorted(lines_of(rt), key=lambda x: x.audio.words, reverse=True)
-    assert (first.text, first.audio.words, first.audio.recorded) == (
+    first, second = sorted(lines_of(rt), key=lambda x: x.audio.transcription, reverse=True)
+    assert (first.text, first.audio.transcription, first.audio.recorded) == (
         "Yarın açık mısınız?",
         "written",
         True,
     )
-    assert (second.text, second.audio.words) == ("", "none") and second.audio.media
+    assert (second.text, second.audio.transcription) == ("", "none") and second.audio.media
 
 
 async def test_an_audio_file_is_not_a_voice_note_and_its_caption_is_not_its_words(db):
@@ -365,7 +365,7 @@ async def test_an_audio_file_is_not_a_voice_note_and_its_caption_is_not_its_word
     shared.payload["caption"] = "our song"
     receive(rt, [replace(shared, text="our song")])
     [line] = lines_of(rt)
-    assert (line.text, line.audio.recorded, line.audio.words) == ("our song", False, "none")
+    assert (line.text, line.audio.recorded, line.audio.transcription) == ("our song", False, "none")
 
 
 async def test_words_that_never_came_are_not_waited_for(db):
@@ -373,7 +373,7 @@ async def test_words_that_never_came_are_not_waited_for(db):
     receive(rt, [voice_message("w1")])
     with rt.engine.begin() as c:
         c.execute(update(rt.t.inbox).values(received_at=text("now() - interval '11 minutes'")))
-    assert lines_of(rt)[0].audio.words == "none"
+    assert lines_of(rt)[0].audio.transcription == "none"
 
 
 def test_a_player_gets_the_parts_it_asks_for():

@@ -8,9 +8,13 @@ arrives, and its words become the message's text:
 
     Runtime(..., transcribe=speech.transcriber(llm.get_model("vertex:<a Gemini model>")))
 
+A transcription is what was said without how it was said: tone, hesitation, irony and emotion are
+lost. It is for the parts that read text, not the best way for an agent to understand a person;
+an agent whose model hears is given the recording as well: `handler(..., audio=True)`.
+docs/media.md says when to use which.
+
 `transcribe` is any async function from a `Recording` to its words, so a speech service fits as
-well as a model. An agent whose model hears can be given the recording too:
-`handler(..., audio=True)`. docs/media.md.
+well as a model.
 
 A recording is converted only for a model that can't read it as it came (`ready`).
 

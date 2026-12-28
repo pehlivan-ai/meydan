@@ -74,7 +74,7 @@ parts, so a screen can show the message as it looked on the phone, not as text:
 
 A message from the person has the channel's kind (`text`, `interactive`, `button`, `location`,
 `image`, ...). `tapped` is true when they tapped an option. `reply_to` is the id of our line that
-they answered (`out:<id>`). A recording has an `audio` part (`media`, `recorded`, `words`): what
+they answered (`out:<id>`). A recording has an `audio` part (`media`, `recorded`, `transcription`): what
 is said is the line's `text` ([how to show it](media.md#voice-messages-meydanspeech)).
 
 - The parts go with the text: a person who may not read the text sees no parts either. The kind

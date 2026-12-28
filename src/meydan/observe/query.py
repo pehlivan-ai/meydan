@@ -370,14 +370,14 @@ def _audio(r) -> "AudioPart":
     payload = r.payload or {}
     caption = payload.get("caption") or ""  # typed beside an audio file (Telegram)
     if r.text and r.text != caption:
-        words = "written"
+        transcription = "written"
     elif r.ingested_at is None and datetime.now(UTC) - r.received_at < WRITING_FOR:
-        words = "writing"
+        transcription = "writing"
     else:
-        words = "none"
+        transcription = "none"
     # Telegram has a kind for each; WhatsApp has one kind and a mark on it
     recorded = r.kind == "voice" or bool((payload.get(r.kind) or {}).get("voice"))
-    return AudioPart(media=r.media, recorded=recorded, words=words)
+    return AudioPart(media=r.media, recorded=recorded, transcription=transcription)
 
 
 def _theirs(kind: str, payload: dict | None, media: str | None = None) -> dict:
@@ -504,13 +504,14 @@ class ImagePart(BaseModel):
 
 class AudioPart(BaseModel):
     """A recording they sent. What is said in it is the line's `text`, so whatever reads text reads
-    it; `words` says that the text came from the recording, not from the person's keyboard."""
+    it; `transcription` says that a model wrote that text down, not the person: how it was said is
+    only in the recording."""
 
     media: str | None  # the file's key (GET /observe/media/{key}); None: not kept, or forgotten
     recorded: bool  # spoken into the app (a voice note); False: an audio file they shared
     # writing: being written down | written: `text` is what is said | none: no words (nobody
     # speaks, it could not be written down, or the runtime has no `transcribe`)
-    words: Literal["writing", "written", "none"]
+    transcription: Literal["writing", "written", "none"]
 
 
 class LocationPart(BaseModel):

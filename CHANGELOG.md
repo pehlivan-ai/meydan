@@ -12,7 +12,7 @@ tables or APIs; the entry says how to upgrade).
   model can't read is converted to MP3 (new extra `speech`)
   ([docs](docs/media.md#voice-messages-meydanspeech)).
 - A conversation's line has an `audio` part: the recording, whether it was spoken into the app, and
-  whether its words are being written, written or none.
+  the state of its transcription (`writing`, `written`, `none`).
 - `GET /observe/media/{key}` answers `Range`, and gives a recording as MP3 with `?as=mp3`.
 
 ### Changed

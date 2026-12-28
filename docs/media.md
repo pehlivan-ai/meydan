@@ -158,10 +158,18 @@ Runtime(engine, tables, channel, reply, transcribe=listener)  # its words are th
 reply = handler(agent, engine=engine, tables=tables, audio=True)  # the agent hears it itself
 ```
 
+**A transcription is a stand-in, not the best way to understand someone.** It keeps what was said and
+loses how: tone, hesitation, irony, emotion, two people speaking. A model that hears gets these;
+one that reads the transcription can't know that they were there. Speech benchmarks show that loss
+([WildSpeech-Bench](https://arxiv.org/abs/2506.21875)). Hearing is not better at everything: models
+often reason worse over speech than over the same words as text
+([SAKURA](https://arxiv.org/abs/2505.13237), [a study of the gap](https://arxiv.org/abs/2603.01502)).
+So give an agent that hears both: the recording, and its words beside it.
+
 | Your situation | Use | Why |
 |---|---|---|
-| any agent, and most apps | `transcribe=` | the words become the message's `text`, so timing, history, the list and the team's screen read them; the agent's model may be one that reads only text |
-| how it is said matters (a language lesson, singing) and the agent's model hears | both | the agent gets the recording with its words; history and the team still read the words |
+| the agent's model hears | both | the agent gets how it was said and the words; timing, history and the team read the words |
+| the agent's model reads only text | `transcribe=` | the agent answers what was said. Tell it that it did not hear the voice, so that it says nothing about the tone. Where tone decides (a complaint, someone upset, a language or singing lesson), use a model that hears, or let a person listen |
 | the recordings may not go to a model | neither | the agent sees `[audio]`: say in its instructions what to do then |
 | only `audio=True` | not advised | everything but the agent's own turn sees an empty message |
 
@@ -187,7 +195,7 @@ another one is a `ValueError` at startup.
 |---|---|
 | `media` | the recording's key; null when it is not kept (`keep_received`) |
 | `recorded` | true: spoken into the app; false: a file they shared |
-| `words` | `writing`: show that it is being written down; `written`: `text` is what is said, so say that it was written from the recording; `none`: there are no words, show the player alone |
+| `transcription` | `writing`: show that it is being written down; `written`: `text` is what is said, so say that it was written from the recording, and let the reader play it; `none`: no text, show the player alone |
 
 `GET /observe/media/{media}` plays it. It answers `Range`, which Safari needs and which moving
 inside a recording needs. Safari plays Ogg only since 18.4: offer `?as=mp3` as the second source.
